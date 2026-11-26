@@ -11,8 +11,8 @@ help = "help.html"
 [requires]
 app = "0.10.0"
 python = []
-r = ["rmarkdown", "jsonlite", "readxl", "writexl", "data.table"]   # CRAN
-bioc = ["flowCore"]                                    # Bioconductor
+r = ["readxl", "writexl", "data.table", "rmarkdown", "jsonlite"]
+bioc = ["flowCore"]
 
 # input files: lineage = produced by another step of the workspace (offers "From step…")
 [[inputs]]

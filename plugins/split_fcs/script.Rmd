@@ -3,24 +3,47 @@ title: "Split concatenated FCS"
 output:
   html_document:
     toc: true
-    toc_depth: 2
+    toc_float: true
+    toc_depth: 3
+    code_folding: hide
+    code_download: true
 params:
   params_file: ""
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+knitr::opts_chunk$set(
+  echo = TRUE, message = FALSE, warning = FALSE,
+  fig.width = 10, fig.height = 6
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+stopifnot(
+  "fcs_file must be a non-empty string" = is_text(cfg$fcs_file)
+)
+log_msg("Configuration validated successfully")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
 suppressPackageStartupMessages({
   library(flowCore)
   library(data.table)
 })
+```
 
-# ---- parameters written by cytoflowgui -----------------------------------
-cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
-
+```{r scan_fcs}
 # ---- helpers --------------------------------------------------------------
-# shared helpers of cytoflowgui: log_msg, note, as_chr, safe_name, ...
-source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
 
 strip_fcs <- function(x) {
   sub("\\.fcs$", "", x, ignore.case = TRUE)
@@ -337,12 +360,19 @@ if (split_mode != "none") {
   n_fcs <- nrow(g)
   outputs <- c(outputs, root)
 }
-write_session_info(cfg)
 ```
 
 ## Summary
 
-```{r summary}
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# The flowBunch is saved, so an error in a report chunk must not fail the step:
+# it is kept in the report, written to the GUI console, and the next chunks run.
+# Earlier chunks (validation, scan, init, save) still stop the render on error.
+report_only_from_here()
+```
+
+```{r summary, echo=FALSE, class.source='fold-show bg-warning'}
 info <- step_info(
   cfg, "fcs_file",
   c(
