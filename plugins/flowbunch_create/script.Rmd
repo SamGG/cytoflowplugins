@@ -30,12 +30,12 @@ stopifnot(
   "fb_name must be a non-empty string" = is_text(cfg$fb_name),
   "fcs_dir must be a non-empty string" = is_text(cfg$fcs_dir),
   "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
-  "cytometer must be one of: flow, spectral, mass, none" =
-    isTRUE(cfg$cytometer %in% c("flow", "spectral", "mass", "none")),
+  "cytometer must be one of: flow, spectral, mass, transformed" =
+    isTRUE(cfg$cytometer %in% c("flow", "spectral", "mass", "transformed")),
   "language must be a non-empty string" = is_text(cfg$language),
   "test_mode must be TRUE or FALSE" = is_flag(cfg$test_mode)
 )
-log_msg("Configuration validated successfully")
+log_msg("Configuration validated")
 ```
 
 ## Processing
@@ -48,17 +48,25 @@ suppressPackageStartupMessages({
   library(knitr)
   library(lubridate)
 })
+# cytoElements stores a flowBunch directly in its folder (<name>-meta.xlsx and
+# <name>-flowBunch.rds); an older installed version would write elsewhere
+if (!"fb_resolve_fcs" %in% getNamespaceExports("cytoElements")) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
 ```
 
 ```{r scan_fcs}
 # ---- Scan FCS files -------------------------------------------------------
-fcs_dir <- normalizePath(cfg$fcs_dir, mustWork = TRUE)
+fcs_dir <- normalizePath(cfg$fcs_dir, winslash = "/", mustWork = TRUE)
 fcs_files <- list_fcs_files(fcs_dir)
 
 # the flowBunch is created in the data folder of the step
 fb_dir <- cfg$data_dir
 dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
-fb_dir <- normalizePath(fb_dir, mustWork = FALSE)
+fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = FALSE)
 ```
 
 ```{r init_flowbunch}
@@ -88,7 +96,7 @@ if (is.null(fb)) {
 fb <- with_log(fb_update_pheno_dates(fb, lang = cfg$language))
 
 if (is.null(fb)) {
-  stop("fb_initiate returned NULL, see the console for details.")
+  stop("fb_update_pheno_dates returned NULL, see the console for details.")
 }
 
 log_msg("flowBunch object created successfully")
@@ -100,13 +108,13 @@ log_msg("Pheno rows: %d, Panel rows: %d", nrow(fb@pheno), nrow(fb@panel))
 # done before the plots: an error in a plot cannot lose the flowBunch
 if (!cfg$test_mode) {
   log_msg("Writing flowBunch to disk...")
-  with_log(fb_write(fb))
-  log_msg("Saved to: %s", fb_file_path(fb))
+  written <- with_log(fb_write(fb))
+  log_msg("Saved: %s", paste(written, collapse = ", "))
 } else {
+  written <- NULL
   log_msg("Test mode, not writing to disk")
-  log_msg("flowBunch file path would be: %s", fb_file_path(fb))
+  log_msg("flowBunch folder would be: %s", fb_file_path(fb))
 }
-write_session_info(cfg)
 ```
 
 ## Summary
@@ -127,7 +135,7 @@ info <- step_info(
     "FCS files" = length(fcs_files), "Pheno rows" = nrow(fb@pheno),
     "Panel rows" = nrow(fb@panel),
     "Test mode" = ifelse(cfg$test_mode, "Yes", "No"),
-    "File path" = fb_file_path(fb)
+    "Folder" = fb_file_path(fb)
   )
 )
 knitr::kable(info)
@@ -153,10 +161,10 @@ print_notes()
 ## Output
 
 ```{r output, results='asis'}
-if (cfg$test_mode) {
+if (is.null(written)) {
   cat("- test mode: the flowBunch was not written\n")
 } else {
-  cat(paste0("- `", fb_file_path(fb), "`\n"), sep = "")
+  cat(paste0("- `", written, "`\n"), sep = "")
 }
 ```
 

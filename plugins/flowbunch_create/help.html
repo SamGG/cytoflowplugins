@@ -8,13 +8,16 @@ folders of the previous steps that hold FCS files, for instance the split FCS fi
 <i>Split concatenated FCS</i> step. The next Browse starts in the parent of the last folder you picked,
 so that a neighbouring folder is easy to choose.</li>
 <li><b>flowBunch name</b>: proposed from the folder name until you type one.</li>
-<li><b>Cytometer</b>: flow, spectral, mass or none.</li>
+<li><b>Cytometer</b>: flow, spectral or mass, which sets the default cofactor of the transformation.
+<i>Already transformed</i> uses the values of the FCS files as they are.</li>
 <li><b>Language for date</b>: language passed to <i>fb_update_pheno_dates</i> for the dates of the files
 (English, French, German, Italian, Spanish, Portuguese or Dutch).</li>
 <li><b>Cofactor</b>: optional. Empty means the default of the cytometer.</li>
 <li><b>Test mode</b>: builds the object and the report without writing the flowBunch file.</li>
 </ul>
 <h4>Output</h4>
-<p>The step folder (<i>&lt;id&gt;_&lt;label&gt;</i>) holds <i>data/</i> with the flowBunch file, to continue 
-the analysis in later steps, <i>flowbunch_create_report.html</i>, <i>console.log</i>, 
+<p>The step folder (<i>&lt;id&gt;_&lt;label&gt;</i>) holds <i>data/</i> with the flowBunch, to continue
+the analysis in later steps: <i>&lt;name&gt;-meta.xlsx</i> (the <i>pheno</i> and <i>panel</i> tables, which can be
+edited; the previous versions are kept in <i>backup/</i>) and <i>&lt;name&gt;-flowBunch.rds</i> (the whole object).
+The step folder also holds <i>flowbunch_create_report.html</i>, <i>console.log</i>,
 <i>run_parameters.json</i> and <i>session_info.txt</i>.</p>

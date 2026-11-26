@@ -8,7 +8,10 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit
 
 from cytoflowgui.api import ToolPlugin
 
-CYTOMETERS = [("Spectral", "spectral"), ("Flow", "flow"), ("Mass", "mass"), ("None", "none")]
+CYTOMETERS = [("Spectral", "spectral"), ("Flow", "flow"), ("Mass", "mass"),
+              ("Already transformed", "transformed")]
+# values saved by older versions of the tool
+CYTOMETER_ALIASES = {"none": "transformed"}
 # language of the dates, passed to fb_update_pheno_dates: code -> long name shown in the GUI
 LANGUAGES = {
     "en": "English", "fr": "French", "de": "German", "it": "Italian",
@@ -81,8 +84,11 @@ class FlowBunchCreateTool(ToolPlugin):
         self._name_touched = True
         for combo, key in ((self.cytometer, "cytometer"),
                            (self.language, "language")):    # steps run before it keep the default
-            if combo.findData(p.get(key)) >= 0:
-                combo.setCurrentIndex(combo.findData(p.get(key)))
+            value = p.get(key)
+            if key == "cytometer":
+                value = CYTOMETER_ALIASES.get(value, value)
+            if combo.findData(value) >= 0:
+                combo.setCurrentIndex(combo.findData(value))
         cof = p.get("cofactor")
         self.cofactor.setText("" if cof is None else str(cof))
         self.test_mode.setChecked(bool(p.get("test_mode")))
