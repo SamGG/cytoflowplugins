@@ -5,15 +5,13 @@ output:
     toc: true
     toc_float: true
     toc_depth: 3
-    code_folding: hide
-    code_download: true
 params:
   params_file: ""
 ---
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(
-  echo = TRUE, message = FALSE, warning = FALSE,
+  echo = FALSE, message = FALSE, warning = FALSE,
   fig.width = 10, fig.height = 6
 )
 ```
@@ -88,16 +86,13 @@ if (!is.null(cfg$cofactor) && !identical(cfg$cofactor, "")) {
 
 # Create flowBunch object
 fb <- with_log(do.call(fb_initiate, init_params))
-
-if (is.null(fb)) {
-  stop("fb_initiate returned NULL, see the console for details.")
-}
-
 fb <- with_log(fb_update_pheno_dates(fb, lang = cfg$language))
 
-if (is.null(fb)) {
-  stop("fb_update_pheno_dates returned NULL, see the console for details.")
-}
+# columns to fill in the metadata file: batch, reference files and batches, condition
+fb <- with_log(fb_add_pheno_col(fb, "batch", values = "batch01"))
+fb <- with_log(fb_add_pheno_col(fb, "file_is_ref", values = ""))
+fb <- with_log(fb_add_pheno_col(fb, "batch_is_ref", values = ""))
+fb <- with_log(fb_add_pheno_col(fb, "condition", values = "group_A"))
 
 log_msg("flowBunch object created successfully")
 log_msg("Pheno rows: %d, Panel rows: %d", nrow(fb@pheno), nrow(fb@panel))

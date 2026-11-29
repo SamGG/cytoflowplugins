@@ -51,7 +51,7 @@ class FlowBunchCreateTool(ToolPlugin):
             self.language.addItem(name, code)
         self.cofactor = QLineEdit()
         self.cofactor.setPlaceholderText("optional, empty = default of the cytometer")
-        self.test_mode = QCheckBox("Test mode: do not write the flowBunch to disk")
+        self.test_mode = QCheckBox("Do not write the flowBunch to disk")
 
         f = self.form
         f.addRow("FCS folder:", self.fcs_dir)
@@ -59,7 +59,7 @@ class FlowBunchCreateTool(ToolPlugin):
         f.addRow("Cytometer:", self.cytometer)
         f.addRow("Language for date:", self.language)
         f.addRow("Cofactor:", self.cofactor)
-        f.addRow("", self.test_mode)
+        f.addRow("Test mode:", self.test_mode)
 
         self._name_touched = False
         self.fb_name.textEdited.connect(lambda _: setattr(self, "_name_touched", True))

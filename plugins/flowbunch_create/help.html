@@ -15,6 +15,9 @@ so that a neighbouring folder is easy to choose.</li>
 <li><b>Cofactor</b>: optional. Empty means the default of the cytometer.</li>
 <li><b>Test mode</b>: builds the object and the report without writing the flowBunch file.</li>
 </ul>
+<p>The <i>pheno</i> table also gets four columns to fill in, in the <i>.xlsx</i> file or later: <i>batch</i>
+(<i>batch01</i> for all files), <i>file_is_ref</i> and <i>batch_is_ref</i> (empty, to mark the reference files
+and batches) and <i>condition</i> (<i>group_A</i> for all files).</p>
 <h4>Output</h4>
 <p>The step folder (<i>&lt;id&gt;_&lt;label&gt;</i>) holds <i>data/</i> with the flowBunch, to continue
 the analysis in later steps: <i>&lt;name&gt;-meta.xlsx</i> (the <i>pheno</i> and <i>panel</i> tables, which can be
