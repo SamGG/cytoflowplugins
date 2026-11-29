@@ -2,14 +2,14 @@ id = "flowbunch_validate"
 name = "Validate flowBunch design"
 category = "FlowBunch"
 tooltip = "Check the batches, conditions and references written in the metadata of a flowBunch, report what the user changed, and write the validated flowBunch."
-version = "0.1.0"
+version = "0.2.0"
 api_version = 3
 entry = "gui.py:FlowBunchValidateTool"
 rmd = "script.Rmd"
 help = "help.html"
 
 [requires]
-app = "0.10.0"
+app = "0.11.0"
 python = []
 r = ["cytoElements", "ggplot2", "knitr", "jsonlite", "rmarkdown"]
 bioc = []

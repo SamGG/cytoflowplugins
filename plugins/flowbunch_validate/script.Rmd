@@ -306,6 +306,7 @@ info <- step_info(
     "flowBunch name" = fb_name,
     "flowBunch folder" = src_dir,
     "Metadata file" = if (has_meta) meta_path else "the one of the flowBunch folder",
+    "Draft" = if (is_text(cfg$draft)) cfg$draft else "none",
     "Files" = nrow(fb0@pheno),
     "Errors" = n_errors, "Warnings" = n_warnings,
     "Verdict" = ifelse(valid, "valid", "not validated"),
