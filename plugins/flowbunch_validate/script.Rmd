@@ -1,0 +1,409 @@
+---
+title: "Validate flowBunch design"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 8, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "meta_file must be empty or a string" =
+    is.null(cfg$meta_file) || is.character(cfg$meta_file),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "require_batch must be TRUE or FALSE" = is_flag(cfg$require_batch),
+  "require_condition must be TRUE or FALSE" = is_flag(cfg$require_condition),
+  "require_ref_file must be TRUE or FALSE" = is_flag(cfg$require_ref_file),
+  "require_ref_batch must be TRUE or FALSE" = is_flag(cfg$require_ref_batch),
+  "min_files must be a number" =
+    is.numeric(cfg$min_files) && length(cfg$min_files) == 1,
+  "count_ratio must be a number >= 1" =
+    is.numeric(cfg$count_ratio) && length(cfg$count_ratio) == 1 &&
+      cfg$count_ratio >= 1
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(ggplot2)
+  library(knitr)
+})
+needed <- c("fb_design_check", "fb_diff_table", "fb_resolve_fcs")
+if (!all(needed %in% getNamespaceExports("cytoElements"))) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r read}
+# ---- Read the flowBunch and the edited metadata ---------------------------
+# the snapshot holds everything the metadata file cannot: options, history...
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+fb_name <- fb0@storage$basen
+design_cols <- c("batch", "file_is_ref", "batch_is_ref", "condition")
+
+has_meta <- is_text(cfg$meta_file)
+if (has_meta) {
+  meta_path <- normalizePath(cfg$meta_file, winslash = "/", mustWork = TRUE)
+} else {
+  meta_path <- file.path(fb_file_path(fb0), paste0(fb_name, "-meta.xlsx"))
+}
+log_msg("Metadata file: %s", meta_path)
+
+# the problems found, one row each
+issue <- function(level, check, message) {
+  data.frame(
+    level = level, check = check, message = message, stringsAsFactors = FALSE
+  )
+}
+extra <- issue(character(0), character(0), character(0))
+
+fb1 <- NULL
+if (!file.exists(meta_path)) {
+  extra <- rbind(extra, issue(
+    "error", "metadata file", paste0("File not found: ", meta_path)
+  ))
+} else {
+  read <- tryCatch(
+    list(fb = with_log(fb_read_meta(fb0, file = meta_path))),
+    error = function(e) list(error = conditionMessage(e))
+  )
+  if (is.null(read$fb)) {
+    extra <- rbind(extra, issue(
+      "error", "metadata file",
+      paste0("The file cannot be read: ", read$error)
+    ))
+  } else {
+    fb1 <- read$fb
+  }
+}
+log_msg("Pheno rows: %d, Panel rows: %d", nrow(fb0@pheno), nrow(fb0@panel))
+```
+
+```{r compare}
+# ---- What the user changed ------------------------------------------------
+# the rows are matched by file name (pheno) and channel name (panel)
+diff_issues <- function(d, what) {
+  out <- issue(character(0), character(0), character(0))
+  few <- function(x) paste(utils::head(x, 5), collapse = ", ")
+  if (length(d$removed)) {
+    out <- rbind(out, issue(
+      "error", what,
+      sprintf("%d row(s) of the original are missing from the file: %s",
+              length(d$removed), few(d$removed))
+    ))
+  }
+  if (length(d$added)) {
+    out <- rbind(out, issue(
+      "error", what,
+      sprintf("%d row(s) are not in the original (or a key was renamed): %s",
+              length(d$added), few(d$added))
+    ))
+  }
+  if (length(d$duplicated)) {
+    out <- rbind(out, issue(
+      "error", what, paste0("Rows listed several times: ", few(d$duplicated))
+    ))
+  }
+  if (length(d$columns_removed)) {
+    out <- rbind(out, issue(
+      "error", what,
+      paste0("Columns missing from the file: ", few(d$columns_removed))
+    ))
+  }
+  out
+}
+
+d_pheno <- d_panel <- NULL
+rows_ok <- FALSE
+if (!is.null(fb1)) {
+  if (!"file_name" %in% colnames(fb1@pheno)) {
+    extra <- rbind(extra, issue(
+      "error", "pheno", "The 'pheno' sheet has no 'file_name' column."
+    ))
+  } else {
+    d_pheno <- fb_diff_table(fb0@pheno, fb1@pheno, "file_name")
+    extra <- rbind(extra, diff_issues(d_pheno, "pheno"))
+    rows_ok <- !length(d_pheno$removed) && !length(d_pheno$added) &&
+      !length(d_pheno$duplicated)
+    other <- unique(setdiff(d_pheno$changes$column, design_cols))
+    if (length(other)) {
+      extra <- rbind(extra, issue(
+        "warning", "pheno",
+        paste0("Columns changed outside the design columns: ",
+               paste(other, collapse = ", "))
+      ))
+    }
+  }
+  if (!"fcs_colname" %in% colnames(fb1@panel)) {
+    extra <- rbind(extra, issue(
+      "error", "panel", "The 'panel' sheet has no 'fcs_colname' column."
+    ))
+  } else {
+    d_panel <- fb_diff_table(fb0@panel, fb1@panel, "fcs_colname")
+    extra <- rbind(extra, diff_issues(d_panel, "panel"))
+  }
+}
+```
+
+```{r prepare}
+# ---- The flowBunch as the user edited it ----------------------------------
+if (!is.null(fb1) && rows_ok) {
+  # same rows, same order as the original; row names stay the original ones
+  fb1@pheno <- fb1@pheno[match(fb0@pheno$file_name, fb1@pheno$file_name), ,
+                         drop = FALSE]
+  row.names(fb1@pheno) <- row.names(fb0@pheno)
+  # the transformations follow the panel
+  updated <- tryCatch(
+    list(fb = with_log(fb_tr_update_from_panel(fb1))),
+    error = function(e) list(error = conditionMessage(e))
+  )
+  if (is.null(updated$fb)) {
+    extra <- rbind(extra, issue(
+      "error", "panel",
+      paste0("The transformations cannot be built from the panel: ",
+             updated$error)
+    ))
+  } else {
+    fb1 <- updated$fb
+  }
+  # FCS files: found as they were for the original flowBunch
+  fcs_paths <- fb_resolve_fcs(fb1)
+  if (anyNA(fcs_paths)) {
+    extra <- rbind(extra, issue(
+      "error", "files",
+      sprintf("%d of %d FCS file(s) not found, e.g. %s",
+              sum(is.na(fcs_paths)), length(fcs_paths),
+              paste(utils::head(fb1@pheno$file_name[is.na(fcs_paths)], 3),
+                    collapse = ", "))
+    ))
+  }
+}
+```
+
+```{r check design}
+# ---- Check the design -------------------------------------------------------
+res <- NULL
+if (!is.null(fb1) && rows_ok) {
+  res <- fb_design_check(
+    fb1,
+    require_batch = cfg$require_batch,
+    require_condition = cfg$require_condition,
+    require_ref_file = cfg$require_ref_file,
+    require_ref_batch = cfg$require_ref_batch,
+    min_files = cfg$min_files,
+    count_ratio = cfg$count_ratio
+  )
+}
+issues <- rbind(extra, if (!is.null(res)) res$issues)
+n_errors <- sum(issues$level == "error")
+n_warnings <- sum(issues$level == "warning")
+valid <- n_errors == 0 && !is.null(res)
+if (valid) {
+  log_msg("Design valid: %d warning(s)", n_warnings)
+} else {
+  log_msg("NOT VALIDATED: %d error(s), %d warning(s)", n_errors, n_warnings)
+  for (m in issues$message[issues$level == "error"]) log_msg("  error: %s", m)
+}
+```
+
+```{r save_flowbunch}
+# ---- Save the validated flowBunch -----------------------------------------
+# only a valid design is written: a later step finds no flowBunch otherwise
+written <- NULL
+if (valid) {
+  fb_dir <- cfg$data_dir
+  dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
+  fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = TRUE)
+  # absolute names, so that the new folder finds the FCS files
+  fb1@pheno$file_name <- fb_resolve_fcs(fb1)
+  fb1@storage$dirn <- fb_dir
+  fb1@input$dirn <- fb_dir
+  fb1@histo[[length(fb1@histo) + 1]] <- paste0(
+    Sys.time(), " Design validated (", nrow(fb1@pheno), " files, ",
+    n_warnings, " warning(s))"
+  )
+  log_msg("Writing flowBunch to disk...")
+  written <- with_log(fb_write(fb1))
+  log_msg("Saved: %s", paste(written, collapse = ", "))
+} else {
+  log_msg("No flowBunch written")
+}
+```
+
+## Verdict
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# An error in a report chunk is kept in the report and does not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+if (valid) {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+      "padding:8px 12px\"><b>VALID</b>: the design of %d files passed the ",
+      "checks (%d warning(s)). The validated flowBunch was written.</div>\n\n"
+    ),
+    nrow(fb1@pheno), n_warnings
+  ))
+} else {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#fdecea;border-left:6px solid #c62828;",
+      "padding:8px 12px\"><b>NOT VALIDATED</b>: %d error(s), %d warning(s). ",
+      "No flowBunch was written. Fix the metadata file and run again.</div>\n\n"
+    ),
+    n_errors, n_warnings
+  ))
+}
+```
+
+```{r issues}
+if (nrow(issues)) {
+  issues <- issues[order(issues$level != "error"), ]
+  knitr::kable(issues, row.names = FALSE, caption = "Problems found")
+} else {
+  cat("No problem found.")
+}
+```
+
+## Summary
+
+```{r summary}
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb_name,
+    "flowBunch folder" = src_dir,
+    "Metadata file" = if (has_meta) meta_path else "the one of the flowBunch folder",
+    "Files" = nrow(fb0@pheno),
+    "Errors" = n_errors, "Warnings" = n_warnings,
+    "Verdict" = ifelse(valid, "valid", "not validated"),
+    "Written to" = ifelse(is.null(written), "nothing", fb_file_path(fb1))
+  )
+)
+knitr::kable(info)
+```
+
+## Design
+
+```{r design table}
+if (is.null(res) || is.null(res$design)) {
+  cat("No design to show: files need a batch and a condition.")
+} else {
+  knitr::kable(
+    as.data.frame.matrix(res$design), caption = "Files per batch (rows) and condition (columns)"
+  )
+}
+```
+
+```{r batch table}
+if (!is.null(res) && nrow(res$batches)) {
+  knitr::kable(res$batches, row.names = FALSE, caption = "Batches")
+}
+```
+
+```{r design plot}
+if (!is.null(res) && !is.null(res$design)) {
+  counts <- as.data.frame(res$design, stringsAsFactors = FALSE)
+  ggplot(counts, aes(x = condition, y = batch, fill = Freq)) +
+    geom_tile(colour = "white") +
+    geom_text(aes(label = Freq)) +
+    scale_fill_gradient(low = "#F2F2F2", high = "#2E9ECE", name = "Files") +
+    labs(title = "Files per batch and condition", x = "Condition", y = "Batch") +
+    theme_minimal() +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+}
+```
+
+```{r cells plot}
+if (!is.null(res) && nrow(res$batches) && any(res$batches$cells > 0)) {
+  ggplot(res$batches, aes(x = batch, y = cells)) +
+    geom_col(fill = "#2E9ECE", alpha = 0.8) +
+    labs(title = "Cells per batch", x = "Batch", y = "Total cell count") +
+    theme_minimal() +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+}
+```
+
+## Changes made in the metadata file
+
+```{r changes, results='asis'}
+if (is.null(d_pheno)) {
+  cat("Nothing to compare: the metadata file could not be used.\n")
+} else {
+  cat(sprintf(
+    "Compared with the flowBunch as it was created (%s). Empty cells and NA are the same.\n\n",
+    basename(fb_file_path(fb0))
+  ))
+  show_changes <- function(d, label, key_name) {
+    cat(sprintf("### %s\n\n", label))
+    if (!nrow(d$changes)) {
+      cat("No change.\n\n")
+      return(invisible(NULL))
+    }
+    per_column <- as.data.frame(table(column = d$changes$column),
+                                responseName = "cells")
+    print(knitr::kable(per_column, row.names = FALSE,
+                       caption = "Changed cells per column"))
+    cat("\n\n")
+    shown <- utils::head(d$changes, 200)
+    names(shown)[1] <- key_name
+    print(knitr::kable(shown, row.names = FALSE, caption = "Changed cells"))
+    cat("\n\n")
+    if (nrow(d$changes) > nrow(shown)) {
+      cat(sprintf("Only the first %d of %d changed cells are shown.\n\n",
+                  nrow(shown), nrow(d$changes)))
+    }
+  }
+  show_changes(d_pheno, "Pheno table", "file")
+  if (!is.null(d_panel)) show_changes(d_panel, "Panel table", "channel")
+  if (length(d_pheno$columns_added)) {
+    cat(sprintf("Columns added to the pheno table: %s\n\n",
+                paste(d_pheno$columns_added, collapse = ", ")))
+  }
+}
+```
+
+## Output
+
+```{r output, results='asis'}
+if (is.null(written)) {
+  cat("- nothing written: the design is not valid\n")
+} else {
+  cat(paste0("- `", written, "`\n"), sep = "")
+}
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```

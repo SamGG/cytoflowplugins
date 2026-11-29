@@ -1,0 +1,30 @@
+id = "flowbunch_validate"
+name = "Validate flowBunch design"
+category = "FlowBunch"
+tooltip = "Check the batches, conditions and references written in the metadata of a flowBunch, report what the user changed, and write the validated flowBunch."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchValidateTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+app = "0.10.0"
+python = []
+r = ["cytoElements", "ggplot2", "knitr", "jsonlite", "rmarkdown"]
+bioc = []
+
+# input: the folder of a flowBunch, the data folder of a creation or a validation step
+[[inputs]]
+param = "flowbunch_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "flowBunch folder"
+
+# input: the metadata file edited by the user (a copy of <name>-meta.xlsx)
+[[inputs]]
+param = "meta_file"
+kind = "table"
+lineage = false
+label = "Edited metadata file"

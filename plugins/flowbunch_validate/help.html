@@ -1,0 +1,41 @@
+<h3>Validate flowBunch design</h3>
+<p>Checks the experimental design written in the metadata of a <b>flowBunch</b> (which batch and condition each
+file belongs to, which files and batches are references), reports what the user changed in the metadata file,
+and writes the validated flowBunch. The step that created the flowBunch is never modified.</p>
+<h4>How to use it</h4>
+<ol>
+<li>Copy <i>&lt;name&gt;-meta.xlsx</i> from the <i>data/</i> folder of the <i>Create flowBunch</i> step to a
+folder of your choice, and fill in the columns of the <i>pheno</i> sheet: <i>batch</i>, <i>condition</i>,
+<i>file_is_ref</i> and <i>batch_is_ref</i>. Mark a reference with 1, TRUE, yes, y or x; leave the cell empty
+otherwise. Do not rename, add or delete files, and save the file.</li>
+<li>Close the file in Excel, then run this tool with the flowBunch folder and your copy.</li>
+<li>Read the report. If it says <i>NOT VALIDATED</i>, fix the copy and run the tool again. Each run is a step:
+delete the attempts you do not need.</li>
+</ol>
+<ul>
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the
+<i>data/</i> folder of a <i>Create flowBunch</i> step (<b>From step…</b>), or of a previous validation step.
+It must hold one flowBunch.</li>
+<li><b>Edited metadata</b>: your copy of <i>&lt;name&gt;-meta.xlsx</i>. Empty: the file of the flowBunch folder is
+checked as it is.</li>
+<li><b>Required (errors)</b>: the checks that make the design unusable when they fail. Every file has a batch,
+every file has a condition, every batch has a reference file, one batch is marked as the reference batch (the
+files of a batch must agree).</li>
+<li><b>Min. files per group</b>: warn about the batches and conditions holding fewer files.</li>
+<li><b>Max. cells ratio</b>: warn when the mean number of cells per file differs by more than this factor
+between batches.</li>
+</ul>
+<h4>What is checked</h4>
+<p><b>Errors</b> (no flowBunch is written): rows of the file missing, added or renamed (the files are matched
+by their <i>file_name</i>), columns deleted, duplicated files, FCS files not found, a panel that cannot be
+used, and the required checks above.
+<b>Warnings</b> (the flowBunch is written): small groups, a condition absent from a batch or uneven numbers of
+files, batch and condition that cannot be separated (each batch holds a single condition, or each condition is
+in a single batch), very different numbers of cells between batches, several reference batches, and columns
+changed outside the four design columns.</p>
+<h4>Output</h4>
+<p>The report shows the verdict, the problems found, the files per batch and condition, and every cell changed
+compared with the flowBunch as it was created. When the design is valid, the step folder holds <i>data/</i>
+with the validated flowBunch (<i>&lt;name&gt;-meta.xlsx</i> and <i>&lt;name&gt;-flowBunch.rds</i>), which later
+steps can use like the one of the creation step. The step ends with the status <i>ok</i> even when the design
+is not valid: read the verdict of the report.</p>
