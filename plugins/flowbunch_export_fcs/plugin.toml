@@ -1,0 +1,23 @@
+id = "flowbunch_export_fcs"
+name = "Export cells to FCS"
+category = "FlowBunch"
+tooltip = "Draw the planned number of cells from each file of a flowBunch, compensate each file with its own matrix, and write them to FCS files: all together, or one file per batch, per condition or per FCS file. The pheno information is appended as integer channels, with a dictionary."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchExportFcsTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+app = "0.11.0"
+python = []
+r = ["cytoElements", "ggplot2", "knitr", "jsonlite", "rmarkdown", "DT"]
+bioc = []
+
+# input: the folder of a flowBunch holding a column of sampling counts, for instance the data folder of a sampling step
+[[inputs]]
+param = "flowbunch_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "flowBunch folder"

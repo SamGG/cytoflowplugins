@@ -1,0 +1,298 @@
+---
+title: "Export cells to FCS"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+is_number <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x)
+text_or_null <- function(x) is.null(x) || is_text(x)
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "reports_dir must be given by cytoflowgui" = is_text(cfg$reports_dir),
+  "counts_col must be a non-empty string" = is_text(cfg$counts_col),
+  "by must be all, batch, condition or file" =
+    isTRUE(cfg$by %in% c("all", "batch", "condition", "file")),
+  "batch_col must be empty or a string" = text_or_null(cfg$batch_col),
+  "cond_col must be empty or a string" = text_or_null(cfg$cond_col),
+  "annotate must be empty or column names" =
+    is.null(cfg$annotate) || is.character(cfg$annotate),
+  "seed must be empty or a number" = is.null(cfg$seed) || is_number(cfg$seed),
+  "transform must be TRUE or FALSE" = is_flag(cfg$transform)
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(ggplot2)
+  library(knitr)
+})
+needed <- c("fb_export_fcs", "fb_astrolabe_export", "fb_resolve_fcs")
+if (!all(needed %in% getNamespaceExports("cytoElements"))) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r compute}
+# ---- Read the flowBunch ----------------------------------------------------
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+fb_name <- fb0@storage$basen
+log_msg("Files: %d", nrow(fb0@pheno))
+
+# the batch and condition columns are needed only to group the files, or when
+# they are asked to be appended; otherwise they are used when they exist
+needed_cols <- c(
+  cfg$counts_col, if (cfg$by == "batch") cfg$batch_col,
+  if (cfg$by == "condition") cfg$cond_col, cfg$annotate
+)
+absent <- setdiff(needed_cols, colnames(fb0@pheno))
+if (cfg$by == "batch" && is.null(cfg$batch_col))
+  stop("One file per batch needs the batch column.")
+if (cfg$by == "condition" && is.null(cfg$cond_col))
+  stop("One file per condition needs the condition column.")
+if (length(absent)) {
+  stop(
+    "Column(s) not in the pheno table: ", paste(absent, collapse = ", "),
+    ". Available: ", paste(colnames(fb0@pheno), collapse = ", ")
+  )
+}
+
+# a seed is always used, and written in the report, so the export can be repeated
+seed <- if (is.null(cfg$seed)) sample.int(1000000L, 1L) else as.integer(cfg$seed)
+log_msg("Seed: %d", seed)
+
+# ---- Draw, compensate and write the FCS files ------------------------------
+fcs_dir <- file.path(cfg$data_dir, "fcs")
+astrolabe_dir <- file.path(cfg$reports_dir, "astrolabe")
+export_notes <- character(0)
+res <- withCallingHandlers(
+  fb_export_fcs(
+    fb0,
+    counts_col = cfg$counts_col,
+    outdir = fcs_dir,
+    by = cfg$by,
+    batch_col = if (isTRUE(cfg$batch_col %in% colnames(fb0@pheno))) cfg$batch_col,
+    condition_col = if (isTRUE(cfg$cond_col %in% colnames(fb0@pheno))) cfg$cond_col,
+    annotate = cfg$annotate,
+    seed = seed,
+    transform = isTRUE(cfg$transform),
+    astrolabe_dir = astrolabe_dir,
+    name = fb_name,
+    verbose = 0
+  ),
+  warning = function(w) {
+    export_notes <<- c(export_notes, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }
+)
+for (m in export_notes) note("%s", gsub("\n", " ", m))
+manifest <- res$manifest
+log_msg(
+  "Cells written: %d in %d file(s)", sum(manifest$obtained), length(res$files)
+)
+```
+
+```{r save_flowbunch}
+# ---- Save the flowBunch with its file numbers and its dictionary -------------
+fb1 <- res$fb
+fb_dir <- cfg$data_dir
+dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
+fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = TRUE)
+# absolute names, so that the new folder finds the FCS files
+fcs_paths <- fb_resolve_fcs(fb1)
+if (anyNA(fcs_paths)) {
+  # files that are not exported may be gone: they keep the name they had
+  fcs_paths[is.na(fcs_paths)] <- fb1@pheno$file_name[is.na(fcs_paths)]
+}
+fb1@pheno$file_name <- fcs_paths
+fb1@storage$dirn <- fb_dir
+fb1@input$dirn <- fb_dir
+log_msg("Writing flowBunch to disk...")
+written <- with_log(fb_write(fb1))
+log_msg("Saved: %s", paste(written, collapse = ", "))
+
+# the tables of the export, next to the Astrolabe files
+dir.create(cfg$reports_dir, recursive = TRUE, showWarnings = FALSE)
+manifest_out <- manifest
+manifest_out$file_name <- basename(manifest_out$file_name)
+utils::write.csv(
+  manifest_out, file.path(cfg$reports_dir, "export_manifest.csv"),
+  row.names = FALSE, fileEncoding = "UTF-8"
+)
+utils::write.csv(
+  res$dictionary, file.path(cfg$reports_dir, "dictionary.csv"),
+  row.names = FALSE, fileEncoding = "UTF-8"
+)
+```
+
+## Result
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# The files are written, so an error in a report chunk must not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+n_planned <- sum(manifest$planned)
+n_written <- sum(manifest$obtained)
+if (n_written == n_planned) {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+      "padding:8px 12px\"><b>%s cells</b> were written to %d FCS file(s).",
+      "</div>\n\n"
+    ),
+    format(n_written, big.mark = ","), length(res$files)
+  ))
+} else {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#fdecea;border-left:6px solid #c62828;",
+      "padding:8px 12px\"><b>%s cells</b> were written, %s were planned.",
+      "</div>\n\n"
+    ),
+    format(n_written, big.mark = ","), format(n_planned, big.mark = ",")
+  ))
+}
+```
+
+```{r notes, results='asis'}
+comp <- table(manifest$compensation)
+if (any(c("no matrix", "not a matrix") %in% names(comp))) {
+  note(
+    paste0(
+      "%d file(s) have no usable compensation matrix: they were exported ",
+      "as they are."
+    ),
+    sum(comp[intersect(c("no matrix", "not a matrix"), names(comp))])
+  )
+}
+print_notes()
+```
+
+```{r summary}
+files_out <- aggregate(obtained ~ output, data = manifest[!is.na(manifest$output), ], sum)
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb_name,
+    "Count column" = cfg$counts_col,
+    "Files in the flowBunch" = nrow(manifest),
+    "Files drawn from" = sum(manifest$planned > 0),
+    "Cells written" = n_written,
+    "FCS files written" = length(res$files),
+    "Grouping" = cfg$by,
+    "Channels appended" = paste(setdiff(
+      colnames(flowCore::read.FCS(res$files[1], which.lines = 1)),
+      fb0@panel$fcs_colname
+    ), collapse = ", "),
+    "Values" = if (isTRUE(cfg$transform)) "compensated and transformed" else
+      "compensated, not transformed",
+    "Seed" = seed,
+    "FCS files" = fcs_dir,
+    "Written to" = fb_file_path(fb1)
+  )
+)
+knitr::kable(info)
+```
+
+## Files written
+
+```{r files table}
+knitr::kable(
+  setNames(files_out, c("FCS file", "cells")), row.names = FALSE,
+  format.args = list(big.mark = ","),
+  caption = "Cells in each FCS file written"
+)
+```
+
+```{r plot files}
+if (nrow(files_out) > 1) {
+  ggplot(files_out, aes(x = output, y = obtained)) +
+    geom_col(fill = "#2E9ECE", alpha = 0.85) +
+    scale_y_continuous(labels = function(x) format(x, big.mark = ",")) +
+    labs(title = "Cells per FCS file written", x = NULL, y = "Cells") +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(hjust = 0.5, face = "bold"),
+      axis.text.x = element_text(angle = 45, hjust = 1)
+    )
+}
+```
+
+## Source files
+
+```{r compensation}
+by_comp <- as.data.frame(table(compensation = manifest$compensation),
+                         responseName = "files")
+knitr::kable(by_comp, row.names = FALSE,
+             caption = "Compensation: what was done with the matrix of each file")
+```
+
+```{r manifest table}
+shown <- manifest_out
+shown$fraction <- ifelse(shown$events > 0, shown$obtained / shown$events,
+                         NA_real_)
+tab <- DT::datatable(
+  shown, rownames = FALSE, filter = "top",
+  options = list(pageLength = 15, scrollX = TRUE),
+  caption = "One row per file of the flowBunch: planned and obtained cells"
+)
+DT::formatRound(tab, "fraction", digits = 3)
+```
+
+## Dictionary
+
+The appended channels hold integer codes. The codes are given once and never
+change: a value met later gets the next number.
+
+```{r dictionary}
+DT::datatable(
+  res$dictionary, rownames = FALSE, filter = "top",
+  options = list(pageLength = 15, scrollX = TRUE),
+  caption = "pheno column, channel, code (level) and label"
+)
+```
+
+## Output
+
+```{r output, results='asis'}
+cat(paste0("- `", written, "`\n"), sep = "")
+cat(paste0("- `", res$files, "`\n"), sep = "")
+cat(paste0("- `", res$astrolabe, "`\n"), sep = "")
+cat(paste0("- `", file.path(cfg$reports_dir, c("export_manifest.csv", "dictionary.csv")), "`\n"), sep = "")
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```

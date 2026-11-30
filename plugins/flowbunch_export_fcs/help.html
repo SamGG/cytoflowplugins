@@ -1,0 +1,47 @@
+<h3>Export cells to FCS</h3>
+<p>Draws from each file of a <b>flowBunch</b> the number of cells planned in a column of the <i>pheno</i> table
+(for instance the <i>sampling_counts_&lt;name&gt;</i> column made by <b>Design sampling counts</b>), compensates
+each file with its own matrix, and writes the cells to FCS files: all together, or one file per batch, per
+condition or per FCS file. The information of the pheno table is appended to each cell as integer channels, and a
+dictionary says what the integers mean. The step that produced the flowBunch is never modified.</p>
+<ul>
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the <i>data/</i>
+folder of a <i>Design sampling counts</i> step (<b>From step…</b>). It must hold one flowBunch.</li>
+<li><b>Cell count column</b>: the pheno column holding the number of cells to draw in each file. Whole numbers, 0
+or more. A file with 0 is not read. A count larger than the number of events of the file stops the step.</li>
+<li><b>Files</b>: <i>One file with all the cells</i>, <i>One file per batch</i>, <i>One file per condition</i> or
+<i>One file per FCS file</i>. Whatever you choose, a file gives the same cells.</li>
+</ul>
+<h4>Advanced</h4>
+<ul>
+<li><b>Batch column</b>, <b>Condition column</b>: the pheno columns that group the files, and that are appended
+by default.</li>
+<li><b>Columns appended</b>: the pheno columns turned into channels, separated by commas. Empty means the batch
+and condition columns.</li>
+<li><b>Seed</b>: the same seed gives the same cells. Empty: one is drawn, and written in the report.</li>
+<li><b>Apply the transformations</b>: writes the transformed values (as defined in the flowBunch) instead of the
+compensated values.</li>
+</ul>
+<h4>The channels of the FCS files</h4>
+<p>The channels of the panel come first, then:</p>
+<ul>
+<li><i>file_no</i>: the number of the file in the pheno table. It is fixed the first time cells are exported or
+loaded, and does not change when the rows are sorted.</li>
+<li><i>cell_no</i>: the row of the event in its original FCS file.</li>
+<li><i>&lt;column&gt;_no</i> for each appended pheno column, for instance <i>batch_no</i>: an integer code from 1.
+A column whose name already ends in <i>_no</i> keeps its name.</li>
+</ul>
+<h4>The dictionary</h4>
+<p>It lists, for each channel, the code and the text it stands for. A code is given once: the first time the
+values are numbered alphabetically, and a value met later gets the next number, so the codes of an earlier export
+stay valid. The dictionary is saved in the flowBunch, shown in the report, written to <i>dictionary.csv</i>, and
+written for Astrolabe as one file per channel in <i>reports/astrolabe/</i> (<i>batch_no.csv</i>... with the
+columns <i>value</i> and <i>label</i>).</p>
+<h4>Compensation</h4>
+<p>Each file is compensated with the matrix found in its own header. A file without a usable matrix is exported
+as it is, and the report says so. The <i>SPILL</i> keyword is removed from the new files, so that a later tool does
+not compensate twice.</p>
+<h4>Output</h4>
+<p>The step folder holds <i>data/fcs/</i> with the FCS files, <i>data/</i> with the flowBunch (with the dictionary)
+and <i>reports/</i> with <i>export_manifest.csv</i> (planned and obtained cells for each file),
+<i>dictionary.csv</i> and the Astrolabe files. Nothing is left on disk when the step stops on an error.</p>
