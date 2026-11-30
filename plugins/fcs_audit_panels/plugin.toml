@@ -1,0 +1,24 @@
+id = "fcs_audit_panels"
+name = "Audit FCS panels"
+category = "FCS"
+tooltip = "Audit FCS panels before assembling"
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FcsAuditPanelsTool"
+rmd = "script.Rmd"
+help = "help.html"
+user = true                     # created by the user: updates never replace it. Remove it to publish.
+
+[requires]
+app = "0.10.0"
+python = []
+r = ["rmarkdown", "jsonlite", "knitr", "dplyr", "tidyr", "stringr", "openxlsx", "ggplot2", "forcats", "DT"]   # CRAN (dplyr >= 1.1.0)
+bioc = ["flowCore"]             # Bioconductor
+
+# input: lineage = produced by another step of the workspace (offers "From step...")
+[[inputs]]
+param = "fcs_dir"
+kind = "fcs"
+folder = true
+lineage = true
+label = "FCS folder"

@@ -24,7 +24,7 @@ MAP_FILTER = "Mapping files (*.xlsx *.xlsm *.csv *.tsv *.txt);;All files (*)"
 COLORS = {True: "#2e7d32", False: "#c62828", None: "gray"}
 
 
-class SplitFcsTool(ToolPlugin):
+class FcsSplitTool(ToolPlugin):
     def build_ui(self):
         self.intro.setText(
             "Parse a concatenated, clustered FCS file, extract features per file and cluster,\n"

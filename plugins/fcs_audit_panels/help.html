@@ -1,0 +1,27 @@
+<h3>Audit FCS panels</h3>
+<p>Checks that a batch of FCS files can be assembled. For every file it reads the header only (no event data, so
+it is fast even on large batches): the channels (<i>$PnN</i>), the markers (<i>$PnS</i>), the ranges (<i>$PnR</i>),
+the amplifications (<i>$PnE</i>), the detector voltages (<i>$PnV</i>) and the instrument (<i>$CYT</i> and its serial
+number <i>$CYTSN</i>).</p>
+<p>Files that share exactly the same channels and markers form a <b>content panel</b> (<i>panel_01</i>,
+<i>panel_02</i>, …); <i>panel_01</i> is the most frequent one and is the reference. The report lists, before the
+channel order, what matters to the biologist: swapped markers or fluorochromes, missing or duplicated stain
+descriptions, naming drift, and range or amplification mismatches. It ends with whether the files can be
+assembled in a <i>flowSet</i>, which depends on the channel names. The tables of the report can be sorted and
+filtered, and the panel map shows one column per panel.</p>
+<ul>
+<li><b>FCS folder</b>: folder holding the <i>.fcs</i> files. <b>From step…</b> lists the folders of the previous
+steps that hold FCS files, for instance the split FCS files of a <i>Split concatenated FCS</i> step. The next
+Browse starts in the parent of the last folder you picked.</li>
+<li><b>Search the subfolders too</b>: also reads the <i>.fcs</i> files of the subfolders. Off by default.</li>
+<li><b>Voltage tolerance</b>: a detector is reported when its voltage differs by more than this value between
+files. 0 (the default) reports any difference.</li>
+<li><b>Audit the channel ranges</b>: reports the channels whose range (<i>$PnR</i>) differs between files. On by
+default; switch it off when the ranges are known to differ and do not matter.</li>
+</ul>
+<h4>Output</h4>
+<p>The step folder (<i>&lt;id&gt;_&lt;label&gt;</i>) holds <i>fcs_audit_panels_report.html</i>, <i>console.log</i>,
+<i>run_parameters.json</i> and <i>session_info.txt</i>. Its <i>reports/</i> folder holds the workbook
+<i>fcs_panel_audit_report.xlsx</i> (one tab per table) and <i>fcs_panel_audit_parameters_long.rds</i> (one row per
+file and channel), to use in later R scripts. The report shows only the first 200 rows of that table; the
+workbook and the <i>.rds</i> hold all of them.</p>

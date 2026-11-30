@@ -1,0 +1,767 @@
+---
+title: "FCS Panel Audit & Compatibility Report"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    df_print: paged
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 10, fig.height = 6
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+stopifnot(
+  "fcs_dir must be a non-empty string" = is_text(cfg$fcs_dir),
+  "recursive must be TRUE or FALSE" = is_flag(cfg$recursive),
+  "voltage_tol must be a number >= 0" =
+    is.numeric(cfg$voltage_tol) && length(cfg$voltage_tol) == 1L &&
+      !is.na(cfg$voltage_tol) && cfg$voltage_tol >= 0,
+  "audit_ranges must be TRUE or FALSE" = is_flag(cfg$audit_ranges),
+  "reports_dir must be given by cytoflowgui" = is_text(cfg$reports_dir)
+)
+fcs_dir <- normalizePath(cfg$fcs_dir, winslash = "/", mustWork = TRUE)
+pattern <- "\\.fcs$"
+recursive <- cfg$recursive
+voltage_tol <- cfg$voltage_tol
+audit_ranges <- cfg$audit_ranges
+# end products go to the reports folder of the step
+reports_dir <- normalizePath(cfg$reports_dir, winslash = "/", mustWork = FALSE)
+xlsx_out <- file.path(reports_dir, "fcs_panel_audit_report.xlsx")
+rds_out <- file.path(reports_dir, "fcs_panel_audit_parameters_long.rds")
+log_msg("Configuration validated")
+```
+
+## Overview
+
+This report audits the parameter metadata (`$PnN` channel, `$PnS` marker,
+`$PnR` range, `$PnE` amplification, `$PnV` detector voltage) and the instrument
+(`$CYT` model, `$CYTSN` serial number) of a batch of FCS files. **Only the TEXT
+segment is read**: no event data is loaded, so it runs quickly even on large batches.
+
+Workflow:
+
+1. A **panel** is a set of doublets (`$PnN`, `$PnS`) that is present in one or many FCS 
+   files. Panels are numbered by frequency (`panels_01`, `panels_02`, …), `panel_01` 
+   being the most frequent set and used as the reference.
+2. **Biology-facing diagnostics** (marker/fluorochrome swaps, missing or duplicated
+   stain descriptions, naming drift, range or amplification mismatches) are reviewed
+   before channel order.
+3. **`flowSet` readiness** comes last. The current test only depends on channel names
+   (`$PnN`) common to all panels. It does not check whether the channels have the same 
+   index, which is required for `flowSet` construction. The `position_alignment` table 
+   shows which doublets are in the same position across files, and which need reordering 
+   or manual review.
+4. Every table is written to the workbook `r basename(xlsx_out)`, and `parameters_long`
+   is also saved as `r basename(rds_out)` for use in downstream R scripts. Both are in
+   the `reports` folder of the step.
+
+## Audit Engine
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(knitr)
+  library(flowCore)
+  library(dplyr)
+  library(tidyr)
+  library(stringr)
+  library(openxlsx)
+  library(ggplot2)
+})
+
+# Tables of the report: sortable, with a filter on top of every column
+dt_table <- function(x, pageLength = 15, options = list()) {
+  DT::datatable(
+    x, filter = "top",
+    options = c(list(pageLength = pageLength, scrollX = TRUE), options)
+  )
+}
+```
+
+```{r process}
+# ---- output folder -------------------------------------------------------------
+# The workbook and the R object are end products: they go to cfg$reports_dir.
+log_msg("Processing...")
+log_msg("Input: %s", fcs_dir)
+dir.create(reports_dir, recursive = TRUE, showWarnings = FALSE)
+```
+
+```{r audit_engine}
+# Channels that normally carry no marker (scatter, time, etc.).
+# Extend this for your instrument if needed.
+technical_channels <- regex(
+  "^(fsc|ssc|time|event|width|height|area|center|offset|residual|beaddist)",
+  ignore_case = TRUE
+)
+
+na_if_blank <- function(x) {
+  x <- str_trim(as.character(x))
+  if_else(
+    is.na(x) | x == "" | toupper(x) %in% c("NA", "NULL", "NONE"),
+    NA_character_, x)
+}
+
+canonical_key   <- function(x) {
+  str_replace_all(str_to_lower(x), "[^a-z0-9]", "")
+}
+collapse_sorted <- function(x, sep = "; ") {
+  paste(sort(unique(x)), collapse = sep)
+}
+collapse_or_none <- function(x) {
+  if (length(x) == 0) "none" else collapse_sorted(x)
+}
+
+# ---- Read one file's TEXT segment ---------------------------------------------
+read_fcs_header <- function(path, file_id) {
+  kw <- read.FCSheader(path)[[1]]
+  names(kw) <- toupper(str_trim(names(kw)))  # FCS keywords are case-insensitive
+
+  n_par <- as.integer(kw[["$PAR"]])
+  get_p <- function(suffix) unname(kw[sprintf("$P%d%s", seq_len(n_par), suffix)])
+
+  pnn <- coalesce(na_if_blank(get_p("N")), "<MISSING_PNN>")
+  pns <- na_if_blank(get_p("S"))
+  pns[!is.na(pns) & pns == pnn] <- NA  # a PnS that only repeats the PnN names no marker
+
+  params <- tibble(
+    file = file_id, position = seq_len(n_par),
+    pnn = pnn, pns = pns, pnr = get_p("R"), pne = get_p("E"), pnv = get_p("V")
+  ) |>
+    mutate(doublet_id = paste0(pnn, " :: ", coalesce(pns, "<NA>")))
+
+  # Instrument identity = model + serial number
+  cyt <- na_if_blank(unname(kw["$CYT"]))
+  sn  <- na_if_blank(unname(kw["$CYTSN"]))
+
+  info <- tibble(
+    file          = file_id,
+    file_path     = path,
+    cytometer     = cyt,
+    cytometer_sn  = sn,
+    instrument    = paste0(coalesce(cyt, "<unknown>"), if_else(is.na(sn), "", paste0(" [SN ", sn, "]"))),
+    acq_date      = unname(kw["$DATE"]),
+    n_par         = n_par,
+    n_events      = as.integer(unname(kw["$TOT"])),
+    has_spillover = any(c("$SPILLOVER", "SPILL", "$SPILL", "SPILLOVER") %in% names(kw)),
+    read_error    = NA_character_
+  )
+  list(params = params, info = info)
+}
+
+safe_read <- function(path, file_id) {
+  tryCatch(
+    read_fcs_header(path, file_id),
+    error = function(e) list(
+      params = NULL,
+      info = tibble(file = file_id, file_path = path, read_error = conditionMessage(e))
+    )
+  )
+}
+
+# ---- Group files by a signature; the most frequent signature gets _01 ----------
+assign_ids <- function(file_sig, prefix) {
+  lookup <- file_sig |>
+    count(sig, name = "n") |>
+    arrange(desc(n), sig) |>
+    mutate(id = sprintf("%s_%02d", prefix, row_number()))
+  file_sig |> left_join(lookup, by = "sig") |> select(file, id)
+}
+
+# ---- Generic discrepancy detectors ---------------------------------------------
+# One `key` value (e.g. a marker) associated with more than one `other` value (e.g. channels)
+flag_conflicts <- function(df, key, other, issue, note) {
+  df |>
+    filter(!is.na({{ key }})) |>
+    mutate(.key = {{ key }}, .val = coalesce(as.character({{ other }}), "<NA>")) |>
+    group_by(.key) |>
+    filter(n_distinct(.val) > 1L) |>
+    summarise(
+      issue_type       = issue,
+      variants         = paste(
+        tapply(seq_along(.val), .val, function(i) sprintf(
+          "%s (%d files: %s)", .val[i[1]], n_distinct(file[i]), 
+          collapse_sorted(panel_id[i], ","))),
+        collapse = "; "),
+      n_files_affected = n_distinct(file),
+      panels_affected  = collapse_sorted(panel_id),
+      notes            = note,
+      .groups = "drop"
+    ) |>
+    rename(focus_value = .key)
+}
+
+# Labels that differ only by case / punctuation / spaces
+flag_near_duplicates <- function(df, col, label) {
+  df |>
+    filter(!is.na({{ col }})) |>
+    mutate(.v = {{ col }}, .k = canonical_key(.v)) |>
+    group_by(.k) |>
+    filter(n_distinct(.v) > 1L) |>
+    summarise(
+      issue_type       = "near_duplicate_label",
+      focus_value      = paste0(label, " group: ", first(.k)),
+      variants         = collapse_sorted(.v, " | "),
+      n_files_affected = n_distinct(file),
+      panels_affected  = collapse_sorted(panel_id),
+      notes            = paste(label, "names differ only by case, punctuation or spacing."),
+      .groups = "drop"
+    ) |>
+    select(-.k)
+}
+
+# ---- Main entry point --------------------------------------------------------------
+run_fcs_panel_audit <- function(
+    fcs_files, voltage_tol = 0, audit_ranges = TRUE
+) {
+  if (length(fcs_files) == 0) {
+    stop("No FCS files found: check the folder and the 'recursive' option.")
+  }
+
+  # Use basenames as IDs unless they collide (possible with recursive = TRUE)
+  ids   <- if (anyDuplicated(basename(fcs_files))) fcs_files else basename(fcs_files)
+  reads <- Map(safe_read, fcs_files, ids)
+
+  file_info <- bind_rows(lapply(reads, `[[`, "info"))
+  raw_long  <- bind_rows(lapply(reads, `[[`, "params"))
+  if (nrow(raw_long) == 0) 
+    stop("None of the FCS files could be read; see file_info$read_error.")
+
+  n_total <- n_distinct(raw_long$file)  # files read successfully
+
+  # 1. Signatures: content (doublet set), channel set (PnN only), order (doublets by position)
+  sigs <- raw_long |>
+    group_by(file) |>
+    summarise(
+      content_sig = collapse_sorted(doublet_id, "\u001f"),
+      channel_sig = collapse_sorted(pnn, "\u001f"),
+      order_sig   = paste(doublet_id[order(position)], collapse = "\u001f"),
+      .groups = "drop"
+    )
+
+  file_panels <- assign_ids(transmute(sigs, file, sig = content_sig), "panel") |>
+    rename(panel_id = id) |>
+    left_join(assign_ids(transmute(sigs, file, sig = order_sig), "order_panel") |>
+                rename(order_panel_id = id), by = "file")
+
+  parameters_long <- raw_long |>
+    left_join(file_panels, by = "file") |>
+    select(file, position, pnn, pns, pnr, pne, pnv, doublet_id, panel_id, order_panel_id)
+
+  file_info <- file_info |> left_join(file_panels, by = "file")
+
+  # 2. Panel summary
+  ref_doublets <- parameters_long |> 
+    filter(panel_id == "panel_01") |> pull(doublet_id) |> unique()
+
+  panel_summary <- parameters_long |>
+    group_by(panel_id) |>
+    summarise(
+      n_files            = n_distinct(file),
+      n_doublets         = n_distinct(doublet_id),
+      missing_from_ref   = collapse_or_none(setdiff(ref_doublets, doublet_id)),
+      extra_vs_ref       = collapse_or_none(setdiff(doublet_id, ref_doublets)),
+      has_order_shift    = n_distinct(order_panel_id) > 1L,
+      example_files      = paste(head(sort(unique(file)), 3), collapse = "; "),
+      .groups = "drop"
+    ) |>
+    left_join(
+      file_info |>
+        filter(!is.na(panel_id)) |>
+        group_by(panel_id) |>
+        summarise(n_instruments = n_distinct(instrument),
+                  instruments   = collapse_sorted(instrument), .groups = "drop"),
+      by = "panel_id"
+    ) |>
+    mutate(is_reference = panel_id == "panel_01", .after = panel_id) |>
+    mutate(pct_files = round(100 * n_files / n_total, 1), .after = n_files)
+
+  # 3. Feature coverage (doublet / pns / pnn), computed in one pass
+  n_panels_total <- nrow(panel_summary)
+  feature_coverage <- parameters_long |>
+    transmute(file, panel_id, doublet = doublet_id, pns, pnn) |>
+    pivot_longer(c(doublet, pns, pnn), names_to = "feature_type",
+                 values_to = "feature_value", values_drop_na = TRUE) |>
+    group_by(feature_type, feature_value) |>
+    summarise(
+      n_files  = n_distinct(file),
+      n_panels = n_distinct(panel_id),
+      panels   = collapse_sorted(panel_id),
+      .groups = "drop"
+    ) |>
+    mutate(
+      pct_files = round(100 * n_files / n_total, 1),
+      coverage_tier = case_when(
+        n_panels == n_panels_total ~ "universal",
+        n_panels > 1L              ~ "shared",
+        TRUE                       ~ "panel_unique"
+      )
+    ) |>
+    relocate(pct_files, .after = n_files) |>
+    arrange(
+      match(feature_type, c("doublet", "pns", "pnn")), 
+      desc(n_files), feature_value)
+
+  # 4. Biology discrepancy report
+  # Channels whose voltage spread (max - min) exceeds the tolerance
+  voltage_outliers <- parameters_long |>
+    mutate(pnv_num = suppressWarnings(as.numeric(pnv))) |>
+    filter(!is.na(pnv_num)) |>
+    group_by(pnn) |>
+    filter(max(pnv_num) - min(pnv_num) > voltage_tol) |>
+    ungroup()
+
+  dup_pns_in_file <- parameters_long |>
+    filter(!is.na(pns)) |>
+    group_by(file, pns) |>
+    filter(n() > 1L) |>
+    group_by(pns) |>
+    summarise(
+      issue_type       = "pns_duplicated_in_file",
+      variants         = collapse_sorted(pnn),
+      n_files_affected = n_distinct(file),
+      panels_affected  = collapse_sorted(panel_id),
+      notes            = "Same marker (PnS) written on several channels of one file: copy/paste error in the acquisition template?",
+      .groups = "drop"
+    ) |>
+    rename(focus_value = pns)
+
+  missing_pns <- parameters_long |>
+    filter(is.na(pns), !str_detect(pnn, technical_channels)) |>
+    group_by(focus_value = pnn) |>
+    summarise(
+      issue_type       = "missing_pns",
+      variants         = "<NA>",
+      n_files_affected = n_distinct(file),
+      panels_affected  = collapse_sorted(panel_id),
+      notes            = "Fluorescence/mass channel without a marker description (PnS).",
+      .groups = "drop"
+    )
+
+  panel_discrepancies <- bind_rows(
+    flag_conflicts(parameters_long, pns, pnn, "pns_multi_pnn",
+                   "Same marker (PnS) on different channels (PnN): reagent swap or panel redesign?"),
+    flag_conflicts(parameters_long, pnn, pns, "pnn_multi_pns",
+                   "Same channel (PnN) carries different or missing markers (PnS): mislabelled tube or unannotated channel?"),
+    dup_pns_in_file,
+    missing_pns,
+    flag_near_duplicates(parameters_long, pns, "PnS"),
+    flag_near_duplicates(parameters_long, pnn, "PnN"),
+    # the ranges are compared only when asked (NULL is ignored by bind_rows)
+    if (audit_ranges) flag_conflicts(
+      parameters_long, pnn, pnr, "range_mismatch_PnR",
+      "Same channel with different $PnR range: check transformation/compensation settings before merging."),
+    flag_conflicts(
+      parameters_long, pnn, pne, "amplification_mismatch_PnE",
+      "Same channel recorded with different $PnE (linear vs log amplification): data are not directly comparable."),
+    flag_conflicts(
+      voltage_outliers, pnn, pnv, "voltage_mismatch_PnV",
+      paste0("Same channel acquired at voltages spreading more than ", voltage_tol,
+             " V: intensities are shifted between files.")),
+    flag_conflicts(
+      filter(file_info, is.na(read_error)) |> mutate(scope = "all files"),
+      scope, instrument, "instrument_mismatch",
+      "Files were acquired on several instruments: compensate, transform and check batch effects per instrument.")
+  ) |>
+    select(issue_type, focus_value, variants, n_files_affected, panels_affected, notes)
+
+  # 5. Position alignment and flowSet readiness
+  position_alignment <- parameters_long |>
+    group_by(doublet_id) |>
+    summarise(
+      positions_observed = collapse_sorted(position, ", "),
+      n_distinct_pos     = n_distinct(position),
+      n_files_present    = n_distinct(file),
+      .groups = "drop"
+    ) |>
+    mutate(
+      is_position_consistent = n_distinct_pos == 1L,
+      in_all_files = n_files_present == n_total,
+      unification_action = case_when(
+        in_all_files &  is_position_consistent ~ "ok",
+        in_all_files & !is_position_consistent ~ "reorder_columns",
+        is_position_consistent                 ~ "subset_or_pad_missing",
+        TRUE                                   ~ "manual_review"
+      )
+    ) |>
+    select(doublet_id, positions_observed, is_position_consistent,
+           n_files_present, unification_action) |>
+    arrange(unification_action == "ok", doublet_id)
+
+  common_channels <- Reduce(intersect, split(parameters_long$pnn, parameters_long$file))
+
+  same_channels <- n_distinct(sigs$channel_sig) == 1L
+  same_content  <- n_panels_total == 1L
+  same_order    <- n_distinct(sigs$order_sig) == 1L
+
+  verdict <- case_when(
+    !same_channels ~ "NOT READY: channel ($PnN) sets differ. Subset to common_channels or harmonise channel names.",
+    !same_content  ~ "BUILDABLE, BUT MARKERS DIFFER: channels match, but $PnS annotations differ. Fix the markers before any analysis.",
+    !same_order    ~ "READY AFTER REORDERING: same content, but channels are in a different order. Subset by name.",
+    TRUE           ~ "READY: identical content and channel order."
+  )
+  n_instruments <- n_distinct(file_info$instrument[is.na(file_info$read_error)])
+  if (n_instruments > 1L) {
+    verdict <- paste0(
+      verdict, " WARNING: files come from ", n_instruments,
+      " instruments; compensate and transform per instrument and check batch effects.")
+  }
+
+  list(
+    summary_metrics = list(
+      n_files_found       = length(fcs_files),
+      n_files_read        = n_total,
+      n_read_errors       = sum(!is.na(file_info$read_error)),
+      n_panels            = n_panels_total,
+      n_order_panels      = n_distinct(sigs$order_sig),
+      n_channel_sets      = n_distinct(sigs$channel_sig),
+      n_instruments       = n_instruments,
+      n_without_spillover = sum(!file_info$has_spillover, na.rm = TRUE),
+      n_discrepancies     = nrow(panel_discrepancies),
+      flowset_verdict     = verdict
+    ),
+    common_channels         = common_channels,
+    file_info               = file_info,
+    parameters_long         = parameters_long,
+    panel_summary           = panel_summary,
+    feature_coverage        = feature_coverage,
+    panel_discrepancies     = panel_discrepancies,
+    position_alignment      = position_alignment
+  )
+}
+log_msg("Audit engine loaded")
+```
+
+## Run Audit & Export Workbook
+
+```{r run_and_export}
+log_msg("Scanning for FCS files in: %s", fcs_dir)
+fcs_files <- list.files(
+  path = fcs_dir, pattern = pattern,
+  recursive = recursive, full.names = TRUE, ignore.case = TRUE
+)
+log_msg("%d FCS file(s) found", length(fcs_files))
+
+log_msg("Auditing the panels...")
+audit <- run_fcs_panel_audit(
+  fcs_files, voltage_tol = voltage_tol, audit_ranges = audit_ranges
+)
+m <- audit$summary_metrics
+
+tabs <- audit[c("panel_summary", "feature_coverage", "panel_discrepancies",
+                "position_alignment", "file_info", "parameters_long")]
+
+wb <- createWorkbook()
+header_style <- createStyle(
+  textDecoration = "bold", fgFill = "#3866ca",
+  border = "TopBottomLeftRight")
+
+for (tab in names(tabs)) {
+  # Excel cells hold at most 32,767 characters
+  x <- mutate(tabs[[tab]], across(where(is.character), 
+              ~ str_trunc(.x, 32000)))
+  addWorksheet(wb, tab)
+  writeDataTable(wb, tab, x, headerStyle = header_style, withFilter = TRUE)
+  freezePane(wb, tab, firstRow = TRUE)
+  setColWidths(wb, tab, cols = seq_len(ncol(x)), widths = "auto")
+}
+saveWorkbook(wb, xlsx_out, overwrite = TRUE)
+log_msg("Wrote %s", xlsx_out)
+
+# Full-precision R object for downstream scripts (types preserved, no Excel truncation)
+saveRDS(audit$parameters_long, rds_out)
+log_msg("Wrote %s", rds_out)
+```
+
+```{r report only, include=FALSE}
+# The results are saved: an error in a report chunk below must not fail the step.
+report_only_from_here()
+```
+
+## 1. Executive Compatibility Summary
+
+* **Files found / read / unreadable:** `r m$n_files_found` / `r m$n_files_read` / `r m$n_read_errors`
+* **Panels (`($PnN, $PnS)` sets):** `r m$n_panels`
+* **Distinct channel (`$PnN`) sets:** `r m$n_channel_sets`
+* **Distinct channel orders:** `r m$n_order_panels`
+* **Instruments (`$CYT` + `$CYTSN`):** `r m$n_instruments`
+* **Files without a spillover matrix:** `r m$n_without_spillover`
+* **Discrepancies flagged:** `r m$n_discrepancies`
+
+> **`flowSet` verdict: `r m$flowset_verdict`**
+
+### How to interpret the verdict
+
+`flowCore` matches files on **channel names (`$PnN`)**, not on markers. Three separate questions follow:
+
+| Check | Metric | What it means if it fails |
+|---|---|---|
+| Can a `flowSet` be built? | `n_channel_sets == 1` | Subset every file to `audit$common_channels`, or rename channels (`read.flowSet(channel_alias = ...)`). |
+| Is it biologically consistent? | `n_panels == 1` | A `flowSet` *can* still be built, but the same channel means different markers in different files, and `markernames()` will silently use the first file's labels. This is the most dangerous case. |
+| Is any reordering needed? | `n_order_panels == 1` | Harmless. Subset columns by name (`ff[, channels]`) and the order is fixed. |
+
+If the files come from more than one instrument, the verdict ends with a **WARNING**. A `flowSet`
+can still be built, but compensation, transformation and batch-effect checks must be done per
+instrument. Files without a spillover matrix also need their compensation handled separately.
+
+## 2. Graphical Overview
+
+```{r plot_data}
+pl <- audit$parameters_long |>
+  left_join(select(audit$file_info, file, instrument), by = "file")
+
+# Reference position of each panel_01 doublet (its most frequent position)
+ref_pos <- pl |>
+  filter(panel_id == "panel_01") |>
+  count(doublet_id, position) |>
+  slice_max(n, n = 1, by = doublet_id, with_ties = FALSE) |>
+  select(doublet_id, ref_position = position)
+
+n_doublets_all <- n_distinct(pl$doublet_id)
+n_files_all    <- n_distinct(pl$file)
+```
+
+### 2.1 Panels by instrument
+
+Shows how many files each panel has and which instruments acquired them. A panel that comes
+entirely from one instrument usually points to an instrument-specific template.
+
+```{r plot_panels_instrument, fig.height = 3 + 0.3 * m$n_panels}
+audit$file_info |>
+  filter(is.na(read_error)) |>
+  count(panel_id, instrument) |>
+  ggplot(aes(x = n, y = forcats::fct_rev(panel_id), fill = instrument)) +
+  geom_col() +
+  labs(x = "Number of files", y = NULL, fill = "Instrument") +
+  theme_minimal(base_size = 14)
+```
+
+### 2.2 Panel map (doublet × panel)
+
+Each tile is one `($PnN :: $PnS)` doublet in one panel (the number of files of each panel is under
+its name). The colour compares it with `panel_01`: same position in every file of the panel, shifted
+position in at least one file, or not in the reference at all. Gaps are doublets missing from that
+panel. Marker swaps show up as red tiles; reordered files show up as orange tiles.
+
+```{r plot_panel_map, fig.height = max(8, 0.3 * n_doublets_all), fig.width = min(14, 4 + 1.2 * m$n_panels)}
+# doublets from the most to the least frequent (in files), the most frequent on top
+doublet_levels <- pl |>
+  count(doublet_id) |>
+  arrange(desc(n), doublet_id) |>
+  pull(doublet_id)
+
+panel_labels <- audit$panel_summary |>
+  transmute(panel_id, panel_label = sprintf("%s\n(%d files)", panel_id, n_files))
+
+pl |>
+  left_join(ref_pos, by = "doublet_id") |>
+  group_by(panel_id, doublet_id) |>
+  summarise(
+    status = case_when(
+      all(is.na(ref_position))        ~ "not in panel_01",
+      any(position != ref_position)   ~ "shifted position",
+      TRUE                            ~ "as in panel_01"
+    ),
+    .groups = "drop"
+  ) |>
+  left_join(panel_labels, by = "panel_id") |>
+  mutate(doublet_id = factor(doublet_id, levels = rev(doublet_levels))) |>
+  ggplot(aes(x = panel_label, y = doublet_id, fill = status)) +
+  geom_tile(colour = "white", linewidth = 0.4) +
+  scale_fill_manual(values = c("as in panel_01"   = "#4C78A8",
+                               "shifted position" = "#F58518",
+                               "not in panel_01"  = "#E45756")) +
+  labs(x = NULL, y = NULL, fill = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(legend.position = "top", panel.grid = element_blank())
+```
+
+### 2.3 Detector voltages (`$PnV`) per channel
+
+Each point is one file. On a stable instrument, each channel's points sit on a single
+value. Spread or separate clusters mean voltages changed (new CST baseline, a different
+template or instrument), so intensities aren't directly comparable.
+
+```{r plot_voltages, fig.height = max(4, 0.25 * n_distinct(pl$pnn))}
+volt <- pl |> mutate(pnv = suppressWarnings(as.numeric(pnv))) |> filter(!is.na(pnv))
+
+if (nrow(volt) == 0) {
+  cat("No $PnV voltage keywords found in these files.")
+} else {
+  ggplot(volt, aes(x = pnv, y = pnn, colour = instrument)) +
+    geom_point(position = position_jitter(width = 0, height = 0.2, seed = 1), alpha = 0.7) +
+    labs(x = "Detector voltage ($PnV)", y = NULL, colour = "Instrument") +
+    theme_minimal(base_size = 14)
+}
+```
+
+### 2.4 Discrepancies by type
+
+```{r plot_discrepancies, fig.height = 3.5}
+if (nrow(audit$panel_discrepancies) == 0) {
+  cat("No discrepancies flagged.")
+} else {
+  audit$panel_discrepancies |>
+    count(issue_type) |>
+    ggplot(aes(x = n, y = reorder(issue_type, n))) +
+    geom_col(fill = "#4C78A8") +
+    labs(x = "Number of flagged items", y = NULL) +
+    theme_minimal(base_size = 14)
+}
+```
+
+## 3. Panel Inventory (`panel_summary`)
+
+Files are grouped by identical `($PnN, $PnS)` sets. `panel_01` is the most frequent set and is used as the reference.
+
+* `n_files` / `pct_files`: a small panel often means a pilot batch, a mis-set template or a renamed marker.
+* `missing_from_ref` / `extra_vs_ref`: what differs from `panel_01`.
+* `has_order_shift`: files in the same content panel disagree on channel order.
+* `n_instruments` / `instruments`: which instruments (model + serial number) produced each panel.
+* `example_files`: up to three files to open for a quick check.
+
+```{r show_panel_summary}
+dt_table(audit$panel_summary)
+```
+
+## 4. Feature Coverage (`feature_coverage`)
+
+* `universal`: present in every content panel (and so in every file). These are safe for cross-batch analysis.
+* `shared`: present in more than one panel, but not all.
+* `panel_unique`: present in a single panel, which often means a typo or a one-off marker.
+
+```{r show_feature_coverage}
+dt_table(audit$feature_coverage, options = list(searchCols = list(
+      NULL, NULL, NULL, NULL,
+      list(search = "0 ... 95"),
+      NULL, NULL, NULL
+    ))
+)
+```
+
+## 5. Panel Discrepancy & Naming Report (`panel_discrepancies`)
+
+| `issue_type` | What to check |
+|---|---|
+| `pns_multi_pnn` | One marker on several fluorochromes: a reagent swap or a deliberate redesign. |
+| `pnn_multi_pns` | One channel with several markers (or none): mislabelled tubes or an unannotated channel. |
+| `pns_duplicated_in_file` | One marker on two channels of the same file: usually a template copy/paste error. |
+| `missing_pns` | A fluorescence/mass channel with no marker. Its biological target is unknown. |
+| `near_duplicate_label` | `CD45-RA` vs `CD45RA`, `cd3` vs `CD3`. Cosmetic drift; fix it before merging. |
+| `range_mismatch_PnR` / `amplification_mismatch_PnE` | Different acquisition settings. Transform each batch separately or check the data. `range_mismatch_PnR` is reported only when the channel ranges are audited (`r if (audit_ranges) "on for this run" else "off for this run"`). |
+| `voltage_mismatch_PnV` | The same detector's voltages spread by more than `voltage_tol` (`r voltage_tol` V) across files: intensities shift between files. Normalise, or analyse batches separately. |
+| `instrument_mismatch` | Several instruments in the batch (one row for the whole batch, with files per instrument). |
+
+`variants` lists each observed value with its file count and panels, for example
+`CD4 (12 files: panel_01,panel_03); CD8 (2 files: panel_02)`.
+
+```{r show_discrepancies}
+dt_table(audit$panel_discrepancies, pageLength = 10)
+```
+
+## 6. Position Alignment & `flowSet` Readiness (`position_alignment`)
+
+* `"ok"`: same position in every file.
+* `"reorder_columns"`: present in every file but at different positions. Subset by name to fix.
+* `"subset_or_pad_missing"`: absent from some files. Drop it, or handle the missing channel explicitly.
+* `"manual_review"`: absent from some files **and** at inconsistent positions.
+
+```{r show_position_alignment}
+dt_table(audit$position_alignment)
+```
+
+### Building the `flowSet` (when the verdict allows it)
+
+```{r build_flowset, eval=FALSE}
+# Subset every file to the shared channels, in a fixed order, then assemble.
+channels <- audit$common_channels
+frames <- lapply(fcs_files, function(f) {
+  read.FCS(f, transformation = FALSE, truncate_max_range = FALSE, 1:9)[, channels]
+})
+names(frames) <- basename(fcs_files)
+fs <- flowSet(frames)
+
+# Check that the markers agree across files (this should print TRUE)
+all(sapply(fsApply(fs, markernames, simplify = FALSE), identical, markernames(fs[[1]])))
+```
+
+## 7. Per-file Metadata (`file_info`) & Parameter Table (`parameters_long`)
+
+`file_info` gives one row per file: instrument (model, serial number), date, number
+of parameters and events, spillover presence, panel IDs and any read error.
+
+`parameters_long` gives one row per `(file, position)` with `panel_id` and
+`order_panel_id` added.
+
+Both are tabs in `r basename(xlsx_out)`; `parameters_long` is also saved as
+`r basename(rds_out)`.
+
+```{r show_file_info}
+dt_table(audit$file_info)
+```
+
+```{r show_parameters_long}
+# a long table makes a heavy report: show the first rows only, the whole table is saved
+max_rows_shown <- 200L
+n_rows <- nrow(audit$parameters_long)
+shown <- list(dt_table(utils::head(audit$parameters_long, max_rows_shown)))
+if (n_rows > max_rows_shown) {
+  shown <- c(
+    list(htmltools::tags$p(htmltools::tags$b(sprintf(
+      "Only the first %d of %s rows are shown. The whole table is in the tab 'parameters_long' of %s and in %s.",
+      max_rows_shown, format(n_rows, big.mark = ","), basename(xlsx_out),
+      basename(rds_out)
+    )))),
+    shown
+  )
+}
+htmltools::tagList(shown)
+```
+
+## Summary
+
+```{r summary, echo=FALSE}
+inside <- sub("^\\^\\((.*)\\).*", "\\1", technical_channels)
+tech_prefixes <- paste(trimws(strsplit(inside, "\\|")[[1]]), collapse = ", ")
+info <- step_info(
+  cfg, "fcs_dir",
+  c(
+    "Subfolders searched" = ifelse(recursive, "Yes", "No"),
+    "Voltage tolerance (V)" = voltage_tol,
+    "Channel ranges audited" = ifelse(audit_ranges, "Yes", "No"),
+    "Technical (ignored) channels" = tech_prefixes,
+    "FCS files found" = m$n_files_found,
+    "FCS files read" = m$n_files_read,
+    "Panels" = m$n_panels,
+    "Discrepancies flagged" = m$n_discrepancies
+  )
+)
+knitr::kable(info)
+```
+
+```{r notes, results='asis'}
+print_notes()
+```
+
+## Output
+
+```{r output, results='asis'}
+cat(paste0("- `", c(xlsx_out, rds_out), "`\n"), sep = "")
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```
