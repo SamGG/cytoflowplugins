@@ -1,0 +1,345 @@
+---
+title: "Design sampling counts"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+is_number <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x)
+text_or_null <- function(x) is.null(x) || is_text(x)
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "total_cells must be a number >= 1" =
+    is_number(cfg$total_cells) && cfg$total_cells >= 1,
+  "suffix must be letters, digits, '.', '_' or '-'" =
+    is_text(cfg$suffix) && grepl("^[A-Za-z0-9._-]+$", cfg$suffix),
+  "count_col must be a non-empty string" = is_text(cfg$count_col),
+  "cond_col must be empty or a string" = text_or_null(cfg$cond_col),
+  "batch_col must be empty or a string" = text_or_null(cfg$batch_col),
+  "file_weight_col must be empty or a string" = text_or_null(cfg$file_weight_col),
+  "incomplete must be warn, stop or common" =
+    isTRUE(cfg$incomplete %in% c("warn", "stop", "common")),
+  "seed must be empty or a number" = is.null(cfg$seed) || is_number(cfg$seed)
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(ggplot2)
+  library(knitr)
+})
+needed <- c("fb_alloc_files", "fb_resolve_fcs")
+if (!all(needed %in% getNamespaceExports("cytoElements"))) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r compute}
+# ---- Read the flowBunch ----------------------------------------------------
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+fb_name <- fb0@storage$basen
+log_msg("Files: %d", nrow(fb0@pheno))
+
+# the columns the design is built on must be in the pheno table
+used_cols <- c(
+  cfg$count_col, cfg$cond_col, cfg$batch_col, cfg$file_weight_col
+)
+absent <- setdiff(used_cols, colnames(fb0@pheno))
+if (length(absent)) {
+  stop(
+    "Column(s) not in the pheno table: ", paste(absent, collapse = ", "),
+    ". Available: ", paste(colnames(fb0@pheno), collapse = ", ")
+  )
+}
+counts_col <- paste0("sampling_counts_", cfg$suffix)
+ideal_col <- paste0("sampling_ideal_", cfg$suffix)
+full_col <- paste0("sampling_full_", cfg$suffix)
+
+# a seed is always used, and written in the report, so the plan can be repeated
+seed <- if (is.null(cfg$seed)) sample.int(1000000L, 1L) else as.integer(cfg$seed)
+log_msg("Seed: %d", seed)
+
+# ---- Allocate the cells ----------------------------------------------------
+# messages and warnings of the allocation are kept for the report
+alloc_notes <- character(0)
+fb1 <- withCallingHandlers(
+  fb_alloc_files(
+    fb0,
+    N = cfg$total_cells,
+    n_col = cfg$count_col,
+    batch_col = cfg$batch_col,
+    cond_col = cfg$cond_col,
+    w_col = cfg$file_weight_col,
+    batch_w = unlist(cfg$batch_weights),
+    cond_w = unlist(cfg$cond_weights),
+    incomplete = cfg$incomplete,
+    seed = seed,
+    suffix = cfg$suffix,
+    details = TRUE
+  ),
+  message = function(m) {
+    alloc_notes <<- c(alloc_notes, trimws(conditionMessage(m)))
+    invokeRestart("muffleMessage")
+  },
+  warning = function(w) {
+    alloc_notes <<- c(alloc_notes, paste("Warning:", conditionMessage(w)))
+    invokeRestart("muffleWarning")
+  }
+)
+for (m in alloc_notes) note("%s", gsub("\n", " ", m))
+# the ideal share and the used-up flag are asked for the report only: the
+# pheno table keeps the counts alone
+detail <- fb1@pheno[c(ideal_col, full_col)]
+fb1@pheno[c(ideal_col, full_col)] <- NULL
+log_msg(
+  "Counts drawn: %d cells from %d files",
+  sum(fb1@pheno[[counts_col]]), sum(fb1@pheno[[counts_col]] > 0)
+)
+```
+
+```{r save_flowbunch}
+# ---- Save the flowBunch with its new column --------------------------------
+fb_dir <- cfg$data_dir
+dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
+fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = TRUE)
+# absolute names, so that the new folder finds the FCS files
+fcs_paths <- fb_resolve_fcs(fb1)
+if (anyNA(fcs_paths)) {
+  stop(
+    sum(is.na(fcs_paths)), " FCS file(s) not found, e.g. ",
+    paste(utils::head(fb1@pheno$file_name[is.na(fcs_paths)], 3), collapse = ", ")
+  )
+}
+fb1@pheno$file_name <- fcs_paths
+fb1@storage$dirn <- fb_dir
+fb1@input$dirn <- fb_dir
+log_msg("Writing flowBunch to disk...")
+written <- with_log(fb_write(fb1))
+log_msg("Saved: %s", paste(written, collapse = ", "))
+```
+
+```{r table}
+# ---- The plan, one row per file --------------------------------------------
+p <- fb1@pheno
+level <- function(col) {
+  if (is.null(col)) rep("(all)", nrow(p)) else as.character(p[[col]])
+}
+plan <- data.frame(
+  file = if ("sample_id" %in% colnames(p)) p$sample_id else basename(p$file_name),
+  batch = level(cfg$batch_col),
+  condition = level(cfg$cond_col),
+  weight = if (is.null(cfg$file_weight_col)) 1 else p[[cfg$file_weight_col]],
+  cells = p[[cfg$count_col]],
+  ideal = detail[[ideal_col]],
+  picked = p[[counts_col]],
+  stringsAsFactors = FALSE
+)
+plan$fraction <- ifelse(plan$cells > 0, plan$picked / plan$cells, NA_real_)
+plan$full <- detail[[full_col]]
+n_drawn <- sum(plan$picked)
+```
+
+## Result
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# The flowBunch is saved, so an error in a report chunk must not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+if (n_drawn == cfg$total_cells) {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+      "padding:8px 12px\"><b>%s cells</b> will be drawn from %d of the %d ",
+      "files (column <code>%s</code>).</div>\n\n"
+    ),
+    format(n_drawn, big.mark = ","), sum(plan$picked > 0), nrow(plan),
+    counts_col
+  ))
+} else {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#fdecea;border-left:6px solid #c62828;",
+      "padding:8px 12px\"><b>%s cells</b> are planned, not the %s asked.",
+      "</div>\n\n"
+    ),
+    format(n_drawn, big.mark = ","), format(cfg$total_cells, big.mark = ",")
+  ))
+}
+```
+
+```{r notes, results='asis'}
+if (any(plan$full %in% TRUE)) {
+  note(
+    paste0(
+      "%d file(s) are used up (all their cells are taken): their share went ",
+      "to the other files of their batch and condition."
+    ),
+    sum(plan$full %in% TRUE)
+  )
+}
+print_notes()
+```
+
+```{r summary}
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb_name,
+    "New column" = counts_col,
+    "Total cells asked" = cfg$total_cells,
+    "Cells planned" = n_drawn,
+    "Files" = nrow(plan),
+    "Files used up" = sum(plan$full %in% TRUE),
+    "Count column" = cfg$count_col,
+    "Batch column" = if (is.null(cfg$batch_col)) "none" else cfg$batch_col,
+    "Condition column" = if (is.null(cfg$cond_col)) "none" else cfg$cond_col,
+    "File weight column" = if (is.null(cfg$file_weight_col)) "none" else cfg$file_weight_col,
+    "Batch weights" = if (is.null(cfg$batch_weights)) "equal" else
+      paste(names(cfg$batch_weights), unlist(cfg$batch_weights), sep = "=", collapse = ", "),
+    "Condition weights" = if (is.null(cfg$cond_weights)) "equal" else
+      paste(names(cfg$cond_weights), unlist(cfg$cond_weights), sep = "=", collapse = ", "),
+    "Incomplete design" = cfg$incomplete,
+    "Seed" = seed,
+    "Written to" = fb_file_path(fb1)
+  )
+)
+knitr::kable(info)
+```
+
+## Cells per batch and condition
+
+```{r cells}
+cell_data <- data.frame(
+  batch = plan$batch, condition = plan$condition, files = 1L,
+  cells = plan$cells, ideal = plan$ideal, picked = plan$picked,
+  used_up = as.integer(plan$full %in% TRUE)
+)
+by_cell <- aggregate(
+  . ~ batch + condition, data = cell_data,
+  FUN = function(x) sum(x, na.rm = TRUE), na.action = na.pass
+)
+by_cell$unused <- by_cell$cells - by_cell$picked
+knitr::kable(
+  by_cell, row.names = FALSE, digits = 1,
+  caption = paste0(
+    "Per batch and condition: files, cells available, ideal and picked, ",
+    "files used up, cells left unused"
+  )
+)
+```
+
+```{r shares}
+share <- function(by) {
+  g <- aggregate(cbind(ideal, picked) ~ g, data = data.frame(
+    g = by, ideal = plan$ideal, picked = plan$picked
+  ), FUN = function(x) sum(x, na.rm = TRUE))
+  g$planned_share <- round(100 * g$ideal / sum(g$ideal), 1)
+  g$picked_share <- round(100 * g$picked / sum(g$picked), 1)
+  g[c("g", "planned_share", "picked_share")]
+}
+b_share <- share(plan$batch)
+names(b_share) <- c("batch", "planned %", "picked %")
+c_share <- share(plan$condition)
+names(c_share) <- c("condition", "planned %", "picked %")
+knitr::kable(b_share, row.names = FALSE, caption = "Share of the cells per batch")
+knitr::kable(c_share, row.names = FALSE, caption = "Share of the cells per condition")
+```
+
+```{r plot cells}
+ggplot(by_cell, aes(x = batch, y = picked, fill = condition)) +
+  geom_col(position = "dodge", alpha = 0.85) +
+  labs(title = "Cells picked per batch and condition", x = "Batch",
+       y = "Cells picked", fill = "Condition") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+## Files
+
+```{r plot files}
+used <- plan[!is.na(plan$ideal), ]
+if (nrow(used)) {
+  ggplot(used, aes(x = ideal, y = picked, colour = full)) +
+    geom_abline(slope = 1, intercept = 0, colour = "grey60") +
+    geom_point(size = 2, alpha = 0.8) +
+    scale_colour_manual(
+      values = c(`FALSE` = "#2E9ECE", `TRUE` = "#C62828"),
+      labels = c(`FALSE` = "no", `TRUE` = "yes"), name = "Used up"
+    ) +
+    labs(title = "Cells picked against the ideal share", x = "Ideal",
+         y = "Picked") +
+    theme_minimal() +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+}
+```
+
+```{r plot fraction}
+if (nrow(used) && any(!is.na(used$fraction))) {
+  ggplot(used, aes(x = fraction)) +
+    geom_histogram(bins = 30, fill = "#2E9ECE", alpha = 0.8) +
+    scale_x_continuous(labels = function(x) paste0(round(100 * x), "%")) +
+    labs(title = "Share of the cells of each file that is picked",
+         x = "Fraction of the file", y = "Files") +
+    theme_minimal() +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+}
+```
+
+```{r file table}
+plan_table <- DT::datatable(
+  plan, rownames = FALSE, filter = "top",
+  options = list(pageLength = 15, scrollX = TRUE),
+  caption = "The plan, one row per file"
+)
+DT::formatRound(plan_table, c("ideal", "fraction"), digits = 2)
+```
+
+## Statistical notes
+
+Files, not cells, are the experimental units: the cells of one file are
+correlated, so analyse the drawn cells with a random effect of the file.
+Unequal weights make the sample deliberately non-representative: for pooled
+estimates, weight each cell by the number of cells of its file divided by the
+number picked (the inverse of the fraction above).
+
+## Output
+
+```{r output, results='asis'}
+cat(paste0("- `", written, "`\n"), sep = "")
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```
