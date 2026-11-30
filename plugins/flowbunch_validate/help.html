@@ -36,7 +36,9 @@ between batches.</li>
 <h4>What is checked</h4>
 <p><b>Errors</b> (no flowBunch is written): rows of the file missing, added or renamed (the files are matched
 by their <i>file_name</i>), columns deleted, duplicated files, FCS files not found, a panel that cannot be
-used, and the required checks above.
+used, and the required checks above. A <i>file_no</i> column, once present, numbers the files for good: it can
+be neither changed nor blanked, and it cannot hold duplicates or numbers below 1. The rows may be sorted: the validated flowBunch keeps
+the order of the file.
 <b>Warnings</b> (the flowBunch is written): small groups, a condition absent from a batch or uneven numbers of
 files, batch and condition that cannot be separated (each batch holds a single condition, or each condition is
 in a single batch), very different numbers of cells between batches, and columns

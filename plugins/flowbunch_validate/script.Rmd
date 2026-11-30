@@ -153,7 +153,32 @@ if (!is.null(fb1)) {
     extra <- rbind(extra, diff_issues(d_pheno, "pheno"))
     rows_ok <- !length(d_pheno$removed) && !length(d_pheno$added) &&
       !length(d_pheno$duplicated)
-    other <- unique(setdiff(d_pheno$changes$column, design_cols))
+    # file_no: once given (first load of the cells) it must not change, whatever
+    # the order of the rows
+    ch <- d_pheno$changes
+    if ("file_no" %in% colnames(fb0@pheno)) {
+      moved <- ch[ch$column == "file_no", , drop = FALSE]
+      if (nrow(moved)) {
+        extra <- rbind(extra, issue(
+          "error", "file_no",
+          sprintf("file_no was changed for %d file(s) and must stay as it is: %s",
+                  nrow(moved), paste(utils::head(moved$key, 5), collapse = ", "))
+        ))
+      }
+    }
+    if ("file_no" %in% colnames(fb1@pheno)) {
+      bad <- tryCatch(
+        {
+          fb_freeze_file_no(fb1, verbose = 0)
+          NULL
+        },
+        error = function(e) conditionMessage(e)
+      )
+      if (!is.null(bad)) {
+        extra <- rbind(extra, issue("error", "file_no", bad))
+      }
+    }
+    other <- unique(setdiff(ch$column, c(design_cols, "file_no")))
     if (length(other)) {
       extra <- rbind(extra, issue(
         "warning", "pheno",
@@ -176,10 +201,9 @@ if (!is.null(fb1)) {
 ```{r prepare}
 # ---- The flowBunch as the user edited it ----------------------------------
 if (!is.null(fb1) && rows_ok) {
-  # same rows, same order as the original; row names stay the original ones
-  fb1@pheno <- fb1@pheno[match(fb0@pheno$file_name, fb1@pheno$file_name), ,
-                         drop = FALSE]
-  row.names(fb1@pheno) <- row.names(fb0@pheno)
+  # same rows as the original (checked above), in the order the user gave them:
+  # a sort done while editing is kept
+  row.names(fb1@pheno) <- NULL
   # the transformations follow the panel
   updated <- tryCatch(
     list(fb = with_log(fb_tr_update_from_panel(fb1))),
