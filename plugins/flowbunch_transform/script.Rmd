@@ -1,0 +1,234 @@
+---
+title: "Adjust transformations"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+is_number <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x)
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "reports_dir must be given by cytoflowgui" = is_text(cfg$reports_dir),
+  "n_cells must be a number" = is_number(cfg$n_cells),
+  "seed must be a number" = is_number(cfg$seed),
+  "interactive_result must be given by cytoflowgui" =
+    is_text(cfg$interactive_result)
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(ggplot2)
+  library(knitr)
+})
+needed <- c(
+  "fb_tr_get_table", "fb_tr_set_table", "tr_apply", "fb_resolve_fcs",
+  "fb_load_cells"
+)
+if (!all(needed %in% getNamespaceExports("cytoElements"))) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r compute}
+# ---- The answer of the editor ----------------------------------------------
+if (!file.exists(cfg$interactive_result)) {
+  stop("The editor gave no answer: ", cfg$interactive_result)
+}
+answer <- jsonlite::read_json(cfg$interactive_result, simplifyVector = TRUE)
+if (!identical(answer$status, "applied")) {
+  stop("The editor did not apply anything (status: ", answer$status, ").")
+}
+transformations <- as.data.frame(
+  answer$result$transformations, stringsAsFactors = FALSE
+)
+if (nrow(transformations) == 0) stop("The editor returned no transformation.")
+log_msg("Transformations received for %d channel(s)", nrow(transformations))
+
+# ---- Read the flowBunch, set the transformations -------------------------------
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+fb_name <- fb0@storage$basen
+before <- fb_tr_get_table(fb0)
+fb1 <- with_log(fb_tr_set_table(fb0, transformations))
+after <- fb_tr_get_table(fb1)
+
+# what changed, channel by channel
+before <- before[match(after$channel, before$channel), ]
+changed <- ifelse(
+  after$method == "asinh",
+  before$method != "asinh" | before$params != after$params,
+  before$method != "none"
+)
+changed[is.na(changed)] <- TRUE
+compare <- data.frame(
+  channel = after$channel, antigen = after$antigen,
+  method_before = before$method, cofactor_before = before$params,
+  method_after = after$method, cofactor_after = after$params,
+  changed = changed, stringsAsFactors = FALSE
+)
+log_msg("Channels changed: %d of %d", sum(changed), length(changed))
+```
+
+```{r save_flowbunch}
+# ---- Save the flowBunch with its new transformations ---------------------------
+fb_dir <- cfg$data_dir
+dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
+fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = TRUE)
+# absolute names, so that the new folder finds the FCS files
+fcs_paths <- fb_resolve_fcs(fb1)
+if (anyNA(fcs_paths)) {
+  # files that cannot be found keep the name they had
+  fcs_paths[is.na(fcs_paths)] <- fb1@pheno$file_name[is.na(fcs_paths)]
+}
+fb1@pheno$file_name <- fcs_paths
+fb1@storage$dirn <- fb_dir
+fb1@input$dirn <- fb_dir
+log_msg("Writing flowBunch to disk...")
+written <- with_log(fb_write(fb1))
+log_msg("Saved: %s", paste(written, collapse = ", "))
+
+dir.create(cfg$reports_dir, recursive = TRUE, showWarnings = FALSE)
+utils::write.csv(
+  compare, file.path(cfg$reports_dir, "transformations.csv"),
+  row.names = FALSE, fileEncoding = "UTF-8"
+)
+```
+
+## Result
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# The files are written, so an error in a report chunk must not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+if (sum(changed) == 0) {
+  cat(paste0(
+    "<div style=\"background:#fff4e5;border-left:6px solid #b26a00;",
+    "padding:8px 12px\"><b>No transformation changed.</b> The flowBunch was ",
+    "written as it was.</div>\n\n"
+  ))
+} else {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+      "padding:8px 12px\"><b>%d of %d channel(s) changed.</b></div>\n\n"
+    ),
+    sum(changed), length(changed)
+  ))
+}
+print_notes()
+```
+
+```{r summary}
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb_name,
+    "Channels in the table" = nrow(compare),
+    "Channels changed" = sum(changed),
+    "Cells per file shown in the editor" = cfg$n_cells,
+    "Seed" = cfg$seed,
+    "Written to" = fb_file_path(fb1)
+  )
+)
+knitr::kable(info)
+```
+
+## Transformations
+
+```{r table}
+tab <- DT::datatable(
+  compare, rownames = FALSE, filter = "top",
+  options = list(pageLength = 20, scrollX = TRUE),
+  caption = "Each marker channel, before and after"
+)
+DT::formatRound(tab, c("cofactor_before", "cofactor_after"), digits = 3)
+```
+
+## Channels changed
+
+```{r plots, fig.height=4}
+shown <- compare$channel[compare$changed]
+if (length(shown) == 0) {
+  cat("No channel changed.")
+} else {
+  shown <- head(shown, 12)
+  # the same cells as in the editor (same number and seed)
+  fb_cells <- fb0
+  fb_cells@options$do_transform <- FALSE
+  fb_cells <- with_log(fb_load_cells(
+    fb_cells, sampling = "ceil", n_cells = as.integer(cfg$n_cells),
+    seed = as.integer(cfg$seed), verbose = 0
+  ))
+  cells <- fb_cells@exprs
+  # at most 30,000 cells per channel are drawn
+  at <- round(seq(1, nrow(cells), length.out = min(nrow(cells), 30000)))
+  plots <- do.call(rbind, lapply(shown, function(ch) {
+    b <- before[match(ch, before$channel), ]
+    a <- after[match(ch, after$channel), ]
+    x <- cells[[ch]][at]
+    rbind(
+      data.frame(
+        channel = ch, version = "Before",
+        value = tr_apply(x, b$method, b$params),
+        file = factor(cells$file_no[at])
+      ),
+      data.frame(
+        channel = ch, version = "After",
+        value = tr_apply(x, a$method, a$params),
+        file = factor(cells$file_no[at])
+      )
+    )
+  }))
+  plots$version <- factor(plots$version, c("Before", "After"))
+  ggplot(plots, aes(x = value, colour = file)) +
+    geom_density(linewidth = 0.4, na.rm = TRUE) +
+    facet_grid(channel ~ version, scales = "free") +
+    labs(x = "transformed value", y = "density") +
+    theme_minimal() +
+    theme(legend.position = "none")
+}
+```
+
+## Output
+
+```{r output, results='asis'}
+cat(paste0("- `", written, "`\n"), sep = "")
+cat(paste0("- `", file.path(
+  cfg$reports_dir, "transformations.csv"), "`\n"), sep = "")
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```
