@@ -1,0 +1,326 @@
+---
+title: "Adjust transformations (advanced)"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+is_number <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x)
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "reports_dir must be given by cytoflowgui" = is_text(cfg$reports_dir),
+  "n_cells must be a number" = is_number(cfg$n_cells),
+  "seed must be a number" = is_number(cfg$seed),
+  "interactive_result must be given by cytoflowgui" =
+    is_text(cfg$interactive_result)
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(ggplot2)
+  library(knitr)
+})
+needed <- c(
+  "fb_tr_get_table", "fb_tr_set_table", "tr_apply", "fb_resolve_fcs",
+  "fb_load_cells", "fb_filter_pheno", "fb_bi_cells", "fb_bi_plot"
+)
+if (!all(needed %in% getNamespaceExports("cytoElements"))) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r compute}
+# ---- The answer of the editor ----------------------------------------------
+if (!file.exists(cfg$interactive_result)) {
+  stop("The editor gave no answer: ", cfg$interactive_result)
+}
+answer <- jsonlite::read_json(cfg$interactive_result, simplifyVector = TRUE)
+if (!identical(answer$status, "applied")) {
+  stop("The editor did not apply anything (status: ", answer$status, ").")
+}
+res <- answer$result
+transformations <- as.data.frame(res$transformations, stringsAsFactors = FALSE)
+if (nrow(transformations) == 0) stop("The editor returned no transformation.")
+log_msg("Transformations received for %d channel(s)", nrow(transformations))
+# the choices of the view: a missing value is NULL once read
+or_else <- function(x, default) if (is.null(x) || length(x) == 0) default else x
+grouping <- list(
+  group1 = or_else(res$grouping$group1, ""),
+  group2 = or_else(res$grouping$group2, ""),
+  filter_col = or_else(res$grouping$filter_col, ""),
+  filter_values = as.character(unlist(res$grouping$filter_values)),
+  interaction = isTRUE(res$grouping$interaction)
+)
+view <- list(
+  chan_y = or_else(res$plot$chan_y, ""),
+  margin_x = or_else(res$plot$margin_x, "nop"),
+  margin_y = or_else(res$plot$margin_y, "clip"),
+  neg_rand = suppressWarnings(as.numeric(or_else(res$plot$neg_rand, NA))),
+  pal_density = or_else(res$plot$pal_density, "viridis"),
+  pal_intensity = or_else(res$plot$pal_intensity, "magma"),
+  color_by_x = isTRUE(res$plot$color_by_x)
+)
+
+# ---- Read the flowBunch, set the transformations -------------------------------
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+fb_name <- fb0@storage$basen
+limits_before <- all(c("x_min", "x_max", "c_min", "c_max") %in% colnames(fb0@panel))
+before <- fb_tr_get_table(fb0, limits = TRUE)
+fb1 <- with_log(fb_tr_set_table(fb0, transformations))
+after <- fb_tr_get_table(fb1, limits = TRUE)
+before <- before[match(after$channel, before$channel), ]
+
+# the channels that changed: as the editor says, those it knows of
+changed_channels <- intersect(as.character(unlist(res$changed)), after$channel)
+compare <- data.frame(
+  channel = after$channel, antigen = after$antigen,
+  method_before = before$method, cofactor_before = before$params,
+  offset_before = before$offset,
+  method_after = after$method, cofactor_after = after$params,
+  offset_after = after$offset,
+  x_min = after$x_min, x_max = after$x_max,
+  c_min = after$c_min, c_max = after$c_max,
+  changed = after$channel %in% changed_channels, stringsAsFactors = FALSE
+)
+log_msg("Channels changed: %d of %d", length(changed_channels), nrow(compare))
+if (!limits_before) {
+  note(
+    paste0(
+      "The flowBunch had no display limits: they were written for every ",
+      "marker channel (%s)."
+    ),
+    "x_min, x_max, c_min, c_max"
+  )
+}
+```
+
+```{r save_flowbunch}
+# ---- Save the flowBunch with its new transformations ---------------------------
+fb_dir <- cfg$data_dir
+dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
+fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = TRUE)
+# absolute names, so that the new folder finds the FCS files
+fcs_paths <- fb_resolve_fcs(fb1)
+if (anyNA(fcs_paths)) {
+  # files that cannot be found keep the name they had
+  fcs_paths[is.na(fcs_paths)] <- fb1@pheno$file_name[is.na(fcs_paths)]
+}
+fb1@pheno$file_name <- fcs_paths
+fb1@storage$dirn <- fb_dir
+fb1@input$dirn <- fb_dir
+log_msg("Writing flowBunch to disk...")
+written <- with_log(fb_write(fb1))
+log_msg("Saved: %s", paste(written, collapse = ", "))
+
+dir.create(cfg$reports_dir, recursive = TRUE, showWarnings = FALSE)
+utils::write.csv(
+  compare, file.path(cfg$reports_dir, "transformations.csv"),
+  row.names = FALSE, fileEncoding = "UTF-8"
+)
+```
+
+## Result
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# The files are written, so an error in a report chunk must not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+if (length(changed_channels) == 0) {
+  cat(paste0(
+    "<div style=\"background:#fff4e5;border-left:6px solid #b26a00;",
+    "padding:8px 12px\"><b>No transformation changed.</b> The flowBunch was ",
+    "written as it was.</div>\n\n"
+  ))
+} else {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+      "padding:8px 12px\"><b>%d of %d channel(s) changed.</b></div>\n\n"
+    ),
+    length(changed_channels), nrow(compare)
+  ))
+}
+print_notes()
+```
+
+```{r summary}
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb_name,
+    "Channels in the table" = nrow(compare),
+    "Channels changed" = length(changed_channels),
+    "Cells per file shown in the editor" = cfg$n_cells,
+    "Seed" = cfg$seed,
+    "Grouping" = paste(
+      c(grouping$group1, grouping$group2)[nzchar(c(grouping$group1, grouping$group2))],
+      collapse = if (grouping$interaction) " x " else " + "
+    ),
+    "Filter" = if (nzchar(grouping$filter_col)) paste0(
+      grouping$filter_col, " in ", paste(grouping$filter_values, collapse = ", ")
+    ) else "none",
+    "Written to" = fb_file_path(fb1)
+  )
+)
+knitr::kable(info)
+```
+
+## Transformations
+
+The cofactor and the offset are those of `asinh((x - offset) / cofactor)`; the
+limits are in transformed units.
+
+```{r table}
+tab <- DT::datatable(
+  compare, rownames = FALSE, filter = "top",
+  options = list(pageLength = 20, scrollX = TRUE),
+  caption = "Each marker channel, before and after"
+)
+DT::formatRound(
+  tab, c("cofactor_before", "offset_before", "cofactor_after", "offset_after"),
+  digits = 3
+)
+```
+
+## Channels changed
+
+```{r load cells}
+# the same cells as in the editor (same number and seed)
+shown <- head(changed_channels, 6)
+markers <- after$channel
+sfb <- NULL
+if (length(shown) > 0) {
+  fb_cells <- fb0
+  fb_cells@options$do_transform <- FALSE
+  sfb <- with_log(fb_load_cells(
+    fb_cells, sampling = "ceil", n_cells = as.integer(cfg$n_cells),
+    seed = as.integer(cfg$seed), verbose = 0
+  ))
+  ph <- fb_filter_pheno(
+    sfb, grouping$group1, grouping$group2, grouping$filter_col,
+    grouping$filter_values, grouping$interaction
+  )
+  if (nrow(ph) == 0) stop("The filter of the editor keeps no file.")
+  # a channel for the Y axis of the views: another marker, else any other channel
+  other <- function(ch) {
+    o <- setdiff(markers, ch)
+    if (length(o) == 0) {
+      o <- setdiff(colnames(sfb@exprs), c(ch, "file_no", "cell_no"))
+    }
+    o[1]
+  }
+  if (length(changed_channels) > length(shown)) {
+    note(
+      "The views of the first %d changed channels are shown (of %d).",
+      length(shown), length(changed_channels)
+    )
+  }
+}
+```
+
+```{r before and after, fig.height=6}
+if (length(shown) > 0) {
+  # the cells transformed with the panel before, and with the panel after
+  sfb_before <- sfb
+  sfb_before@panel <- fb0@panel
+  sfb_after <- sfb
+  sfb_after@panel <- fb1@panel
+  dens <- do.call(rbind, lapply(shown, function(ch) {
+    one <- function(fb, version) {
+      cells <- fb_bi_cells(fb, ph, ch, other(ch), seed = cfg$seed)
+      data.frame(
+        channel = ch, version = version, value = cells[[ch]],
+        group = as.character(cells$combo)
+      )
+    }
+    rbind(one(sfb_before, "Before"), one(sfb_after, "After"))
+  }))
+  dens$version <- factor(dens$version, c("Before", "After"))
+  ggplot(dens, aes(x = value, colour = group)) +
+    geom_density(linewidth = 0.5, na.rm = TRUE) +
+    facet_grid(channel ~ version, scales = "free") +
+    labs(x = "transformed value", y = "density", colour = NULL) +
+    theme_minimal() +
+    theme(legend.position = if (length(unique(dens$group)) > 12) "none" else "bottom")
+}
+```
+
+```{r views, results='asis'}
+# the bi-channel view of each changed channel, as set: written to reports/figures
+if (length(shown) > 0) {
+  fig_dir <- file.path(cfg$reports_dir, "figures")
+  dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
+  n_lanes <- nlevels(ph$combo)
+  for (ch in shown) {
+    y <- if (view$chan_y %in% colnames(sfb@exprs) && view$chan_y != ch) view$chan_y else
+      other(ch)
+    file <- file.path(fig_dir, paste0(safe_name(ch), ".png"))
+    made <- tryCatch({
+      cells3 <- fb_bi_cells(sfb_after, ph, ch, y, seed = cfg$seed)
+      cells3 <- cells3[, c(ch, y, "rand", "combo")]
+      p <- fb_bi_plot(
+        cells3, fb1@panel, margin_process = c(view$margin_x, view$margin_y),
+        neg_rand = view$neg_rand, opt_dens_colormap = view$pal_density,
+        opt_inty_colormap = view$pal_intensity, color_by_x = view$color_by_x
+      )
+      suppressWarnings(ggsave(
+        file, p, width = 14, height = 4.8 + 0.4 * n_lanes, dpi = 100,
+        limitsize = FALSE
+      ))
+      TRUE
+    }, error = function(e) {
+      log_msg("WARNING: the view of %s failed: %s", ch, conditionMessage(e))
+      cat(sprintf("**%s**: the view could not be drawn (%s).\n\n", ch, conditionMessage(e)))
+      FALSE
+    })
+    if (made) cat(sprintf("### %s (Y: %s)\n\n![](%s)\n\n", ch, y, file))
+  }
+}
+```
+
+## Output
+
+```{r output, results='asis'}
+cat(paste0("- `", written, "`\n"), sep = "")
+cat(paste0("- `", file.path(cfg$reports_dir, "transformations.csv"), "`\n"), sep = "")
+if (length(shown) > 0) {
+  cat(paste0("- `", file.path(cfg$reports_dir, "figures"), "`\n"), sep = "")
+}
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```

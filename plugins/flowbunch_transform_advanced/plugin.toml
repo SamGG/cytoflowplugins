@@ -1,0 +1,27 @@
+id = "flowbunch_transform_advanced"
+name = "Adjust transformations (advanced)"
+category = "FlowBunch"
+tooltip = "Adjust the transformation of each channel of a flowBunch (cofactor, offset, floor and ceiling) with a bi-channel view of the cells by group, in a window of your web browser, then write the flowBunch with the new transformations and a report."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchTransformAdvancedTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+app = "0.12.0"
+python = []
+r = ["cytoElements", "ggplot2", "knitr", "jsonlite", "rmarkdown", "DT", "shiny", "patchwork", "scales"]
+bioc = []
+
+# the Shiny app (app/app.R) runs first and returns the transformations; script.Rmd writes the outputs
+[interactive]
+app = "app"
+
+# input: the folder of a flowBunch, for instance the data folder of a Create flowBunch step
+[[inputs]]
+param = "flowbunch_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "flowBunch folder"

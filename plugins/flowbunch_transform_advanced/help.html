@@ -1,0 +1,42 @@
+<h3>Adjust transformations (advanced)</h3>
+<p>Lets you adjust the transformation of each channel of a <b>flowBunch</b> while looking at its cells group by
+group, then writes the flowBunch with the new transformations and a report. The step that produced the flowBunch is
+never modified. <b>Adjust transformations</b> is the simpler editor, with one density per channel.</p>
+<h4>How to use it</h4>
+<ol>
+<li>Select the flowBunch folder and click <b>Open the editor</b>. The step starts and the editor opens in your
+web browser; the cells are drawn from the files, which takes a moment. <b>Open editor</b> in the Steps panel opens
+it again if you close the tab.</li>
+<li>Choose the <b>X</b> channel (list, arrows) and a <b>Y</b> channel. Set its <b>method</b>, <b>cofactor</b> and
+<b>offset</b>: the transformation is <i>asinh((x - offset) / cofactor)</i>, so the offset moves a negative peak to 0.
+<b>none</b> leaves the channel as it is. <b>Reset channel</b> goes back to the values the flowBunch had.</li>
+<li>Read the view: the density of the X channel for each group, a heat strip of the intensity, one lane per group,
+and the 2D density of X and Y.</li>
+<li>Click <b>Apply</b>. The page greys out and the step goes on by itself: it writes the flowBunch and the report.
+<b>Cancel</b>, or <b>Cancel step</b> in the Steps panel, ends the step with nothing written. Closing the tab does
+not end the step.</li>
+</ol>
+<ul>
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the
+<i>data/</i> folder of a <i>Create flowBunch</i> step (<b>From step…</b>). It must hold one flowBunch.</li>
+<li><b>Cells per file</b>, <b>Seed</b>: the cells drawn from each file for the views. The same seed draws the same
+cells; the report draws the same ones. The number can be changed in the editor (<b>Sampling</b>).</li>
+</ul>
+<h4>In the editor</h4>
+<ul>
+<li><b>Limits</b>: <i>Floor and ceiling</i> bound the transformed intensity of the view, <i>Color limits</i> bound the
+color of the intensity (heat strip and, if asked, the lanes). They are in transformed units; empty means none. A
+flowBunch that has no limits starts at -1, 6, 0 and 5; one that has them keeps them, and an empty one stays empty.</li>
+<li><b>Grouping</b>: one or two pheno columns make the group of each file (<i>X</i>: all the combinations).
+<b>Filtering</b> keeps the files whose value of a column is in the list.</li>
+<li><b>Auto-refresh</b> draws the view again half a second after a change; <b>Refresh</b> draws it now.</li>
+<li><b>Graphical options</b>: size of the view, what is done with the cells outside the limits for X and for Y
+(<i>nop</i>, <i>clip</i>, <i>stack</i>, <i>cliplo_stackhi</i>), a spread of the lowest cells under the floor (0 or
+negative), the palettes.</li>
+</ul>
+<h4>Output</h4>
+<p>The step folder holds <i>data/</i> with the flowBunch (<i>&lt;name&gt;-meta.xlsx</i> and
+<i>&lt;name&gt;-flowBunch.rds</i>), whose panel has the new <i>transf_method</i>, <i>transf_params</i>,
+<i>transf_offset</i> and the display limits <i>x_min</i>, <i>x_max</i>, <i>c_min</i>, <i>c_max</i> (written for every
+marker channel); <i>reports/transformations.csv</i> (each channel before and after); <i>reports/figures/</i> (the view
+of each channel that changed, the first six); <i>interactive_result.json</i> (what you applied); and the report.</p>
