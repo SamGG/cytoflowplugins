@@ -12,6 +12,10 @@ that produced the flowBunch is never modified, and no cell is read: a later step
 whatever the way the cells will be grouped: as a single file, per batch, or per condition.</li>
 <li><b>Name of the design</b>: ends the name of the new column. Running the tool again on its output with another
 name adds another design, so a flowBunch can hold several. A name already used is refused.</li>
+<li>The column fields list the columns of the <i>pheno</i> table, read from <i>&lt;name&gt;-meta.xlsx</i> in the
+flowBunch folder (hover a name to see its values). The count and weight fields list the columns of numbers only. A name
+can still be typed, for instance when the file is not there. The lists show the metadata file, which can differ from the
+flowBunch itself if it was edited in Excel and not loaded.</li>
 <li><b>Cell count column</b>: the column of <i>pheno</i> holding the number of cells of each file (<i>TOT</i>).</li>
 <li><b>Condition column</b>, <b>Batch column</b>: the columns holding the design. Empty turns that level off: all
 the files are then one condition, or one batch.</li>

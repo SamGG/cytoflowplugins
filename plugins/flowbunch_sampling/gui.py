@@ -6,10 +6,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QFormLayout, QLineEdit, QSpinBox, QToolButton, QVBoxLayout, QWidget,
+    QComboBox, QFormLayout, QLabel, QLineEdit, QSpinBox, QToolButton, QVBoxLayout, QWidget,
 )
 
 from cytoflowgui.api import ToolPlugin
+from cytoflowgui.services import metatable
+from cytoflowgui.widgets import ColumnCombo
 
 # the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
 SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
@@ -27,6 +29,15 @@ def flowbunch_names(folder: Path) -> list[str]:
         if m and f.is_file() and not f.name.startswith(("~$", ".")):
             names.add(m.group("name"))
     return sorted(names)
+
+
+def weights_hint(table, column: str, default: str) -> str:
+    """Placeholder of a weights field: 'e.g. ctrl=1, treated=1' from the values found in the column."""
+    try:
+        values = [v for v, _ in table.distinct(column.strip())[:3]] if table is not None and column.strip() else []
+    except metatable.MetaError:
+        values = []
+    return "optional: e.g. " + ", ".join(f"{v}=1" for v in values) + " (empty = equal)" if values else default
 
 
 def parse_weights(text: str, what: str) -> dict[str, float] | None:
@@ -102,20 +113,25 @@ class FlowBunchSamplingTool(ToolPlugin):
         self.total_cells.setToolTip("Total number of cells to draw from all the files")
         self.suffix = QLineEdit()
         self.suffix.setPlaceholderText("e.g. 100k: the column is sampling_counts_<name>")
-        self.count_col = QLineEdit("TOT")
+        # the columns of the pheno table of the flowBunch are listed; a name can still be typed
+        self.table = None
+        self.columns_note = QLabel()
+        self.columns_note.setStyleSheet("color: gray")
+        self.count_col = ColumnCombo(numeric_only=True)
+        self.count_col.setText("TOT")
         self.count_col.setToolTip("Column of the pheno table holding the number of cells of each file")
-        self.cond_col = QLineEdit("condition")
+        self.cond_col = ColumnCombo(allow_empty=True)
+        self.cond_col.setText("condition")
         self.cond_col.setToolTip("Empty: no condition level")
-        self.batch_col = QLineEdit("batch")
+        self.batch_col = ColumnCombo(allow_empty=True)
+        self.batch_col.setText("batch")
         self.batch_col.setToolTip("Empty: no batch level")
 
         self.advanced = Collapsible("Advanced")
-        self.file_weight_col = QLineEdit()
+        self.file_weight_col = ColumnCombo(numeric_only=True, allow_empty=True)
         self.file_weight_col.setPlaceholderText("optional: numeric column, >= 0")
         self.cond_weights = QLineEdit()
-        self.cond_weights.setPlaceholderText("optional: ctrl=1, treated=2 (empty = equal)")
         self.batch_weights = QLineEdit()
-        self.batch_weights.setPlaceholderText("optional: b1=1, b2=2 (empty = equal)")
         self.seed = QLineEdit()
         self.seed.setPlaceholderText("optional: empty = one is drawn and written in the report")
         self.incomplete = QComboBox()
@@ -131,12 +147,48 @@ class FlowBunchSamplingTool(ToolPlugin):
 
         f = self.form
         f.addRow("flowBunch folder:", self.flowbunch_dir)
+        f.addRow("", self.columns_note)
         f.addRow("Total cells:", self.total_cells)
         f.addRow("Name of the design:", self.suffix)
         f.addRow("Cell count column:", self.count_col)
         f.addRow("Condition column:", self.cond_col)
         f.addRow("Batch column:", self.batch_col)
         f.addRow(self.advanced)
+
+        self.flowbunch_dir.edit.textChanged.connect(lambda _: self._reload_columns())
+        self.cond_col.editTextChanged.connect(lambda _: self._update_hints())
+        self.batch_col.editTextChanged.connect(lambda _: self._update_hints())
+        self._reload_columns()
+
+    # ---- the columns of the pheno table
+    def _reload_columns(self) -> None:
+        """List the columns of the pheno sheet of <name>-meta.xlsx in the flowBunch folder (when it is there)."""
+        folder, table, note = self.flowbunch_dir.path(), None, ""
+        if folder and Path(folder).is_dir():
+            names = flowbunch_names(Path(folder))
+            meta = Path(folder) / f"{names[0]}-meta.xlsx" if len(names) == 1 else None
+            if meta is None:
+                note = "Select a folder with one flowBunch to list the columns of its pheno table."
+            elif not meta.is_file():
+                note = f"{meta.name} not found: type the names of the columns."
+            else:
+                try:
+                    table = metatable.read_table(meta, "pheno")
+                    note = f"Columns of the pheno table of {meta.name} ({table.n_rows} files)."
+                except metatable.MetaError as e:
+                    note = f"The columns cannot be listed ({e}): type their names."
+        self.table = table
+        for combo in (self.count_col, self.cond_col, self.batch_col, self.file_weight_col):
+            combo.set_table(table)
+        self.columns_note.setText(note)
+        self._update_hints()
+
+    def _update_hints(self) -> None:
+        """The values of the condition and batch columns, as an example of the weights."""
+        self.cond_weights.setPlaceholderText(weights_hint(
+            self.table, self.cond_col.text(), "optional: ctrl=1, treated=2 (empty = equal)"))
+        self.batch_weights.setPlaceholderText(weights_hint(
+            self.table, self.batch_col.text(), "optional: b1=1, b2=2 (empty = equal)"))
 
     def validate(self) -> str | None:
         folder = self.flowbunch_dir.path()
