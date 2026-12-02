@@ -74,19 +74,19 @@
     {
       "id": "flowbunch_validate",
       "name": "Validate flowBunch design",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "api_version": 3,
       "min_app": "0.11.0",
-      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_validate-0.2.0.zip",
-      "sha256": "c22c1d2b267861ddea7417a0751ec57cc678e8cf20f3b6a8cf988b6c8d704641",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_validate-0.3.0.zip",
+      "sha256": "83031415964833441615d1b70540cc893e99382b92b120f32912d2a4967f138c",
       "notes": ""
     }
   ],
   "r_packages": {
     "cytoElements": {
       "github": "SamGG/cytoElements",
-      "tag": "v0.1.2",
-      "version": "0.1.2"
+      "tag": "v0.1.3",
+      "version": "0.1.3"
     }
   }
 }
