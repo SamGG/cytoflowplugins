@@ -7,7 +7,6 @@ api_version = 3
 entry = "gui.py:FcsAuditPanelsTool"
 rmd = "script.Rmd"
 help = "help.html"
-user = true                     # created by the user: updates never replace it. Remove it to publish.
 
 [requires]
 app = "0.10.0"
