@@ -1,0 +1,31 @@
+id = "flowbunch_annotate_pheno"
+name = "Annotate flowBunch pheno (files)"
+category = "FlowBunch"
+tooltip = "Add a column to the pheno table (one row per file) from the file names, with a regular expression and a preview, or remove columns, in a draft of the metadata, then write the annotated flowBunch."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchAnnotatePhenoTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+# 0.13.0: services/metatable.py and widgets.ColumnSelector
+app = "0.13.0"
+python = []
+r = ["cytoElements>=0.1.2", "knitr", "jsonlite", "rmarkdown"]
+bioc = []
+
+# input: the folder of a flowBunch, the data folder of a creation, a validation or an annotation step
+[[inputs]]
+param = "flowbunch_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "flowBunch folder"
+
+# input: the draft of the metadata (a copy of <name>-meta.xlsx), or any edited copy
+[[inputs]]
+param = "meta_file"
+kind = "table"
+lineage = false
+label = "Edited metadata file"

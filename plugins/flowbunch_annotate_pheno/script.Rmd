@@ -1,0 +1,346 @@
+---
+title: "Annotate flowBunch pheno (files)"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 8, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "meta_file must be a non-empty string" = is_text(cfg$meta_file),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir)
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(knitr)
+})
+needed <- c(
+  "fb_diff_table", "fb_resolve_fcs", "fb_read_meta", "fb_check_pheno"
+)
+if (!all(needed %in% getNamespaceExports("cytoElements"))) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r read}
+# ---- Read the flowBunch and the annotated metadata ------------------------
+# the snapshot holds everything the metadata file cannot: options, history...
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+fb_name <- fb0@storage$basen
+meta_path <- normalizePath(cfg$meta_file, winslash = "/", mustWork = FALSE)
+log_msg("Metadata file: %s", meta_path)
+
+# what is wrong (nothing is written) and what is only worth a look
+errors <- character(0)
+warns <- character(0)
+
+fb1 <- NULL
+if (!file.exists(meta_path)) {
+  errors <- c(errors, paste0("The metadata file does not exist: ", meta_path))
+} else {
+  read <- tryCatch(
+    list(fb = with_log(fb_read_meta(fb0, file = meta_path))),
+    error = function(e) list(error = conditionMessage(e))
+  )
+  if (is.null(read$fb)) {
+    errors <- c(errors, paste0("The metadata file cannot be read: ", read$error))
+  } else {
+    fb1 <- read$fb
+    log_msg("Pheno rows: %d, Panel rows: %d", nrow(fb1@pheno), nrow(fb1@panel))
+  }
+}
+```
+
+```{r compare}
+# ---- What the draft changes -----------------------------------------------
+# rows are matched by file name (pheno) and channel name (panel): this tool
+# changes columns, never the rows, so a different set of rows is an error.
+# Only the compliance with the flowBunch is checked here (rows, file_no,
+# required columns), not the experimental design: see "Validate flowBunch
+# design".
+few <- function(x) paste(utils::head(x, 5), collapse = ", ")
+no_diff <- list(
+  changes = data.frame(
+    key = character(0), column = character(0),
+    old = character(0), new = character(0)
+  ),
+  added = character(0), removed = character(0), duplicated = character(0),
+  columns_added = character(0), columns_removed = character(0)
+)
+d_pheno <- no_diff
+d_panel <- NULL
+# columns that come from the FCS files: this tool never writes them
+fcs_cols <- c("PAR", "TOT", "DATE", "BTIM", "ETIM", "acq_datetime", "acq_date")
+
+if (!is.null(fb1)) {
+  if (!"file_name" %in% colnames(fb1@pheno)) {
+    errors <- c(errors, "The 'pheno' sheet has no 'file_name' column.")
+  } else {
+    d_pheno <- fb_diff_table(fb0@pheno, fb1@pheno, "file_name")
+    if (length(d_pheno$removed) || length(d_pheno$added) ||
+        length(d_pheno$duplicated)) {
+      errors <- c(errors, sprintf(
+        paste0(
+          "The files of the pheno table differ from the flowBunch ",
+          "(missing: %s; not in the flowBunch: %s; listed twice: %s)"
+        ),
+        few(d_pheno$removed), few(d_pheno$added), few(d_pheno$duplicated)
+      ))
+    }
+  }
+  if ("fcs_colname" %in% colnames(fb0@panel) &&
+      "fcs_colname" %in% colnames(fb1@panel)) {
+    d_panel <- fb_diff_table(fb0@panel, fb1@panel, "fcs_colname")
+    if (length(d_panel$removed) || length(d_panel$added) ||
+        length(d_panel$duplicated)) {
+      errors <- c(errors, sprintf(
+        paste0(
+          "The channels of the panel table differ from the flowBunch ",
+          "(missing: %s; not in the flowBunch: %s; listed twice: %s)"
+        ),
+        few(d_panel$removed), few(d_panel$added), few(d_panel$duplicated)
+      ))
+    }
+  }
+  ch <- d_pheno$changes
+  if ("file_no" %in% colnames(fb0@pheno)) {
+    moved <- ch[ch$column == "file_no", , drop = FALSE]
+    if (nrow(moved)) {
+      errors <- c(errors, sprintf(
+        "file_no was changed for %d file(s) and must stay as it is",
+        nrow(moved)
+      ))
+    }
+  }
+  errors <- c(errors, as.character(unlist(fb_check_pheno(fb1))))
+
+  # worth a look, not blocking
+  gone <- intersect(tolower(d_pheno$columns_removed), tolower(fcs_cols))
+  if (length(gone)) {
+    warns <- c(warns, paste0(
+      "Columns of the FCS files were removed: ", paste(gone, collapse = ", ")
+    ))
+  }
+  hand <- unique(ch$column)
+  if (length(hand)) {
+    warns <- c(warns, sprintf(
+      "%d cell(s) of existing columns were changed by hand (%s)",
+      nrow(ch), paste(hand, collapse = ", ")
+    ))
+  }
+  if (!is.null(d_panel) && nrow(d_panel$changes)) {
+    warns <- c(warns, sprintf(
+      "%d cell(s) of the panel table were changed", nrow(d_panel$changes)
+    ))
+  }
+}
+ch <- d_pheno$changes
+valid <- length(errors) == 0
+valid <- valid && !is.null(fb1)
+for (m in errors) log_msg("  error: %s", m)
+for (m in warns) log_msg("  warning: %s", m)
+if (valid && !length(d_pheno$columns_added) &&
+    !length(d_pheno$columns_removed) && !nrow(ch)) {
+  log_msg("The draft holds no change: the flowBunch is written as it is")
+}
+```
+
+```{r save_flowbunch}
+# ---- Save the annotated flowBunch -----------------------------------------
+# only a compliant flowBunch is written: a later step finds none otherwise
+written <- NULL
+if (valid) {
+  fb_dir <- cfg$data_dir
+  dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
+  fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = TRUE)
+  # absolute names, so that the new folder finds the FCS files
+  fb1@pheno$file_name <- fb_resolve_fcs(fb1)
+  fb1@storage$dirn <- fb_dir
+  fb1@input$dirn <- fb_dir
+  fb1@histo[[length(fb1@histo) + 1]] <- paste0(
+    Sys.time(), " Metadata annotated (",
+    length(d_pheno$columns_added), " column(s) added, ",
+    length(d_pheno$columns_removed), " removed, ",
+    nrow(ch), " cell(s) changed)"
+  )
+  log_msg("Writing flowBunch to disk...")
+  written <- with_log(fb_write(fb1))
+  log_msg("Saved: %s", paste(written, collapse = ", "))
+} else {
+  log_msg("NOT COMPLIANT: %d error(s), no flowBunch written", length(errors))
+}
+```
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# An error in a report chunk is kept in the report and does not fail the step.
+report_only_from_here()
+```
+
+## Verdict
+
+```{r verdict, results='asis'}
+if (valid) {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+      "padding:8px 12px\"><b>COMPLIANT</b>: the metadata fits the flowBunch ",
+      "(%d files, %d column(s) added, %d removed, %d warning(s)). The ",
+      "annotated flowBunch was written. The experimental design is not ",
+      "checked here.</div>\n\n"
+    ),
+    nrow(fb1@pheno), length(d_pheno$columns_added),
+    length(d_pheno$columns_removed), length(warns)
+  ))
+} else {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#fdecea;border-left:6px solid #c62828;",
+      "padding:8px 12px\"><b>NOT COMPLIANT</b>: %d error(s), %d warning(s). ",
+      "No flowBunch was written. Fix the metadata file (or restart the ",
+      "draft) and run again.</div>\n\n"
+    ),
+    length(errors), length(warns)
+  ))
+}
+```
+
+```{r issues}
+issues <- data.frame(
+  level = c(rep("error", length(errors)), rep("warning", length(warns))),
+  message = c(errors, warns), stringsAsFactors = FALSE
+)
+if (nrow(issues)) {
+  knitr::kable(issues, row.names = FALSE, caption = "Problems found")
+} else {
+  cat("No problem found.")
+}
+```
+
+## Summary
+
+```{r summary}
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb_name,
+    "flowBunch folder" = src_dir,
+    "Metadata file" = meta_path,
+    "Draft" = if (is_text(cfg$draft)) cfg$draft else "none",
+    "Files" = nrow(fb0@pheno),
+    "Columns added" = length(d_pheno$columns_added),
+    "Columns removed" = length(d_pheno$columns_removed),
+    "Cells changed" = nrow(ch),
+    "Errors" = length(errors), "Warnings" = length(warns),
+    "Verdict" = ifelse(valid, "compliant", "not compliant"),
+    "Written to" = ifelse(is.null(written), "nothing", fb_file_path(fb1))
+  )
+)
+knitr::kable(info)
+```
+
+## Changes
+
+```{r changes, results='asis'}
+if (is.null(fb1)) {
+  cat("Nothing to compare: the metadata file could not be used.\n")
+} else {
+  show_columns <- function(label, cols) {
+    if (length(cols)) {
+      cat(sprintf("%s: %s\n\n", label, paste(cols, collapse = ", ")))
+    }
+  }
+  cat("Compared with the flowBunch as it was.\n\n")
+  show_columns("Columns added to the pheno table", d_pheno$columns_added)
+  show_columns("Columns removed from the pheno table", d_pheno$columns_removed)
+  show_changes <- function(d, label, key_name) {
+    cat(sprintf("### %s\n\n", label))
+    if (!nrow(d$changes)) {
+      cat("No cell changed in the columns that already existed.\n\n")
+      return(invisible(NULL))
+    }
+    per_column <- as.data.frame(table(column = d$changes$column),
+                                responseName = "cells")
+    print(knitr::kable(per_column, row.names = FALSE,
+                       caption = "Changed cells per column"))
+    cat("\n\n")
+    shown <- utils::head(d$changes, 200)
+    names(shown)[1] <- key_name
+    print(knitr::kable(shown, row.names = FALSE, caption = "Changed cells"))
+    cat("\n\n")
+    if (nrow(d$changes) > nrow(shown)) {
+      cat(sprintf("Only the first %d of %d changed cells are shown.\n\n",
+                  nrow(shown), nrow(d$changes)))
+    }
+  }
+  show_changes(d_pheno, "Existing pheno columns", "file")
+  if (!is.null(d_panel)) show_changes(d_panel, "Panel table", "channel")
+}
+```
+
+## New columns
+
+```{r new columns, results='asis'}
+new_cols <- d_pheno$columns_added
+if (is.null(fb1) || !length(new_cols)) {
+  cat("No column was added.\n")
+} else {
+  shown <- fb1@pheno[, c("file_name", new_cols), drop = FALSE]
+  shown$file_name <- basename(shown$file_name)
+  print(knitr::kable(utils::head(shown, 200), row.names = FALSE,
+                     caption = "Values of the new columns"))
+  cat("\n\n")
+  for (col in new_cols) {
+    cat(sprintf(
+      "- `%s`: %d of %d file(s) have a value, %d different value(s)\n",
+      col,
+      sum(!is.na(fb1@pheno[[col]]) & nzchar(as.character(fb1@pheno[[col]]))),
+      nrow(fb1@pheno), length(unique(stats::na.omit(fb1@pheno[[col]])))
+    ))
+  }
+}
+```
+
+## Output
+
+```{r output, results='asis'}
+if (is.null(written)) {
+  cat("- nothing written: the metadata is not compliant\n")
+} else {
+  cat(paste0("- `", written, "`\n"), sep = "")
+}
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```

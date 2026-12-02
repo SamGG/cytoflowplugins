@@ -1,0 +1,66 @@
+<h3>Annotate flowBunch pheno (files)</h3>
+<p>Adds a column to the <i>pheno</i> table of a <b>flowBunch</b> from the file names (for instance the batch written in
+the name of each FCS file), or removes columns, and writes the annotated flowBunch. The edits are made in a
+<b>draft</b> of the metadata: a copy kept in the workspace, so the step that created the flowBunch is never
+modified.</p>
+<h4>How to use it</h4>
+<ol>
+<li>Select the flowBunch folder and click <b>New draft…</b> (or choose an existing draft).</li>
+<li><b>Add a column</b>: choose the column the pattern is applied to (<i>file_name</i>), type a
+regular expression and the name of the new column. The table shows, for each file, the text found; the line under it
+counts the files that match. Click <b>Add to the draft</b> when it looks right.</li>
+<li><b>Remove columns</b>: select the columns and click <b>Remove</b>.</li>
+<li>Click <b>Run</b>. The step applies the draft to the flowBunch, writes a new flowBunch and reports the columns
+added or removed and the cells changed.</li>
+</ol>
+<ul>
+<li><b>Pattern</b>: a regular expression in Python syntax. The first place where it is found is used.
+<i>batch\d+</i> finds <i>batch12</i>. With <b>Group</b> 1, <i>batch(\d+)</i> gives <i>12</i> only; group 0 is the whole
+match. A file where the pattern is not found gets an empty cell.</li>
+<li><b>Prefix</b> and <b>Suffix</b>: text added before and after what the pattern found, for instance the prefix
+<i>B</i> turns <i>2</i> into <i>B2</i>. Nothing is added to a file where the pattern is not found.</li>
+<li><b>Ignore the folders</b>: the pattern is applied to the name of the file, not to the folders of its path.</li>
+<li><b>Replace</b>: needed to overwrite a column that already exists. These columns can never be
+replaced or removed, and are not listed under <b>Remove columns</b>: <i>file_name</i>, <i>sample_id</i> (the flowBunch
+needs them), and the ones that come from the FCS files: <i>PAR</i>, <i>TOT</i>, <i>DATE</i>, <i>BTIM</i>, <i>ETIM</i>,
+<i>acq_datetime</i> and <i>acq_date</i>.</li>
+<li><b>Restart</b> copies the original again and keeps your edited copy in the backup folder of the draft: use it to
+undo. <b>Open</b> opens the draft in Excel for edits by hand; close the file in Excel before adding or removing a
+column here.</li>
+</ul>
+<p>The report starts with a verdict. <b>COMPLIANT</b> (green): the metadata fits the flowBunch and the annotated
+flowBunch was written. <b>NOT COMPLIANT</b> (red): nothing was written, for instance because the draft adds, removes or
+renames files or channels, changes <i>file_no</i>, or lacks <i>file_name</i> or <i>sample_id</i>. The step itself ends
+normally: read the verdict. Only the fit to the flowBunch is checked, not the experimental design (batches, conditions,
+references): run <b>Validate flowBunch design</b> on the result.</p>
+
+<h4>Regular expressions: the basics</h4>
+<p>A regular expression describes a piece of text. The tool looks for the first place in the file name where it
+fits, and keeps that piece (or one part of it, see <b>Group</b>). Letters and digits match themselves, case included:
+<i>ctrl</i> finds <i>ctrl</i> but not <i>Ctrl</i>. Start the pattern with <i>(?i)</i> to ignore the case.</p>
+<table border="1" cellspacing="0" cellpadding="3">
+<tr><th>Write</th><th>It matches</th></tr>
+<tr><td><i>.</i></td><td>any one character</td></tr>
+<tr><td><i>\d</i> &nbsp; <i>\w</i> &nbsp; <i>\s</i></td><td>a digit &nbsp;/&nbsp; a letter, digit or <i>_</i> &nbsp;/&nbsp; a space</td></tr>
+<tr><td><i>[abc]</i> &nbsp; <i>[A-Z]</i> &nbsp; <i>[^_]</i></td><td>one of a, b, c &nbsp;/&nbsp; one capital letter &nbsp;/&nbsp; any character except <i>_</i></td></tr>
+<tr><td><i>x+</i> &nbsp; <i>x*</i> &nbsp; <i>x?</i> &nbsp; <i>x{2}</i></td><td>x once or more &nbsp;/&nbsp; zero or more &nbsp;/&nbsp; optional &nbsp;/&nbsp; exactly twice</td></tr>
+<tr><td><i>^</i> &nbsp; <i>$</i></td><td>the start / the end of the name</td></tr>
+<tr><td><i>a|b</i></td><td>a or b</td></tr>
+<tr><td><i>( )</i></td><td>a group: <b>Group</b> 1 keeps the part in the first parentheses</td></tr>
+<tr><td><i>\.</i></td><td>a real dot (a backslash removes the special meaning of <i>. + * ? ( ) [ ] | ^ $</i>)</td></tr>
+</table>
+<p>Examples on the file name <i>S01_batch2_ctrl_rep1.fcs</i>:</p>
+<table border="1" cellspacing="0" cellpadding="3">
+<tr><th>Pattern</th><th>Group</th><th>Result</th><th>Why</th></tr>
+<tr><td><i>batch\d+</i></td><td>0</td><td><i>batch2</i></td><td>the word <i>batch</i> and the digits after it</td></tr>
+<tr><td><i>batch(\d+)</i></td><td>1</td><td><i>2</i></td><td>only the digits: the part in the parentheses</td></tr>
+<tr><td><i>^S\d+</i></td><td>0</td><td><i>S01</i></td><td>an S and digits, at the start of the name</td></tr>
+<tr><td><i>ctrl|treated</i></td><td>0</td><td><i>ctrl</i></td><td>either word</td></tr>
+<tr><td><i>rep(\d)\.fcs$</i></td><td>1</td><td><i>1</i></td><td>the digit before <i>.fcs</i> at the end</td></tr>
+<tr><td><i>_([^_]+)_</i></td><td>1</td><td><i>batch2</i></td><td>the text between the first two underscores</td></tr>
+<tr><td><i>(?i)CTRL</i></td><td>0</td><td><i>ctrl</i></td><td>case ignored</td></tr>
+</table>
+<p>Tips: type the pattern and look at the table (a file where nothing is found has an empty value, and the count under
+the table says how many files match). Build it step by step, and add parentheses only when you need a part of the
+match. A pattern that finds too much usually needs <i>\d</i> or <i>[^_]</i> instead of <i>.</i>.
+The syntax is the one of Python (module <i>re</i>).</p>
