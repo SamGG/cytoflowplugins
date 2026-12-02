@@ -74,7 +74,7 @@ class FlowBunchExportFcsTool(ToolPlugin):
     def build_ui(self):
         self.intro.setText(
             "Draw the planned number of cells from each file of a flowBunch, compensate each file with its own\n"
-            "matrix, and write the cells to FCS files, with the batch, condition... as integer channels.")
+            "matrix, and concatenate the cells to FCS file(s), with the batch, condition... as integer channels.")
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
         self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds")
@@ -97,18 +97,18 @@ class FlowBunchExportFcsTool(ToolPlugin):
             "file_no and cell_no are always appended.")
         self.seed = QLineEdit()
         self.seed.setPlaceholderText("optional: empty = one is drawn and written in the report")
-        self.transform = QCheckBox("Apply the transformations of the flowBunch (default: compensated values)")
+        self.transform = QCheckBox("Transform each channel of the flowBunch (default: only compensation is applied)")
         af = self.advanced.form
         af.addRow("Batch column:", self.batch_col)
         af.addRow("Condition column:", self.cond_col)
         af.addRow("Columns appended:", self.annotate)
         af.addRow("Seed:", self.seed)
-        af.addRow("", self.transform)
+        af.addRow("Transformation:", self.transform)
 
         f = self.form
         f.addRow("flowBunch folder:", self.flowbunch_dir)
         f.addRow("Cell count column:", self.counts_col)
-        f.addRow("Files:", self.by)
+        f.addRow("Concatenation:", self.by)
         f.addRow(self.advanced)
 
     def validate(self) -> str | None:
@@ -156,7 +156,7 @@ class FlowBunchExportFcsTool(ToolPlugin):
             warns.append(f"flowBunch folder not found: {folder}")
         self.counts_col.setText(p.get("counts_col") or "")
         index = self.by.findData(p.get("by"))
-        self.by.setCurrentIndex(index if index >= 0 else 0)
+        self.by.setCurrentIndex(max(index, 0))
         # a level that was turned off stays off: a missing key keeps the default
         self.batch_col.setText(p["batch_col"] or "" if "batch_col" in p else "batch")
         self.cond_col.setText(p["cond_col"] or "" if "cond_col" in p else "condition")

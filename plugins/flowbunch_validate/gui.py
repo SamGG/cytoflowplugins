@@ -15,7 +15,7 @@ from cytoflowgui.api import DraftError, Drafts, ToolPlugin
 
 # the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
 SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
-NO_DRAFT = "(none: use the file above)"
+NO_DRAFT = "(none: use the flowBunch metadata)"
 
 
 def flowbunch_names(folder: Path) -> list[str]:
@@ -63,7 +63,7 @@ class FlowBunchValidateTool(ToolPlugin):
 
         f = self.form
         f.addRow("flowBunch folder:", self.flowbunch_dir)
-        f.addRow("Draft:", self._build_draft_row())
+        f.addRow("Drafted metadata:", self._build_draft_row())
         f.addRow("Edited metadata:", self.meta_file)
         f.addRow("Required (errors):", self.require_batch)
         f.addRow("", self.require_condition)

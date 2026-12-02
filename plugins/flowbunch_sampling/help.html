@@ -3,11 +3,13 @@
 across the batches, the conditions of each batch and the files of each condition. The counts are written to a new
 column of the <i>pheno</i> table, <i>sampling_counts_&lt;name&gt;</i>, in a new copy of the flowBunch. The step
 that produced the flowBunch is never modified, and no cell is read: a later step does the drawing.</p>
+<h4>Input</h4>
 <ul>
 <li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the
 <i>data/</i> folder of a <i>Create flowBunch</i>, <i>Validate flowBunch design</i> or previous sampling step
 (<b>From step…</b>). It must hold one flowBunch.</li>
-<li><b>Total cells</b>: the number of cells to draw from all the files together.</li>
+<li><b>Total cells</b>: the number of cells to draw from all the files together. This is the <b>grand total</b>
+whatever the way the cells will be grouped: as a single file, per batch, or per condition.</li>
 <li><b>Name of the design</b>: ends the name of the new column. Running the tool again on its output with another
 name adds another design, so a flowBunch can hold several. A name already used is refused.</li>
 <li><b>Cell count column</b>: the column of <i>pheno</i> holding the number of cells of each file (<i>TOT</i>).</li>
