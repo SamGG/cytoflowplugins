@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "fcs_audit_panels",
+      "name": "Audit FCS panels",
+      "version": "0.1.0",
+      "api_version": 3,
+      "min_app": "0.10.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/fcs_audit_panels-0.1.0.zip",
+      "sha256": "8a4af0f7424f338d07692f36ee5519456877f2553f4a3c6470f629076c312b89",
+      "notes": ""
+    },
+    {
+      "id": "fcs_split",
+      "name": "Split concatenated FCS",
+      "version": "0.9.0",
+      "api_version": 3,
+      "min_app": "0.10.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/fcs_split-0.9.0.zip",
+      "sha256": "21c26f7e50d6d0553a0d48adc169b00f7081842427718f3b123d66a5832b64b8",
+      "notes": ""
+    },
+    {
+      "id": "flowbunch_create",
+      "name": "Create flowBunch",
+      "version": "0.4.0",
+      "api_version": 3,
+      "min_app": "0.10.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_create-0.4.0.zip",
+      "sha256": "fd597008acd8a49d11e5c6bb04596018a727aa0fc36272b43565dd6f69636752",
+      "notes": ""
+    },
+    {
+      "id": "flowbunch_export_fcs",
+      "name": "Export cells to FCS",
+      "version": "0.1.0",
+      "api_version": 3,
+      "min_app": "0.11.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_export_fcs-0.1.0.zip",
+      "sha256": "a542790aca55d3494df6d8c9e080771d4aed35bf23ae109bc7c8d7b36c08acc6",
+      "notes": ""
+    },
+    {
+      "id": "flowbunch_sampling",
+      "name": "Design sampling counts",
+      "version": "0.1.0",
+      "api_version": 3,
+      "min_app": "0.11.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_sampling-0.1.0.zip",
+      "sha256": "c82d47f525dcd2d37c7ea3c1eec66d302dfe1acf2e52b75aeb292c3ef7cdf1e7",
+      "notes": ""
+    },
+    {
+      "id": "flowbunch_transform",
+      "name": "Adjust transformations",
+      "version": "0.1.0",
+      "api_version": 3,
+      "min_app": "0.12.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_transform-0.1.0.zip",
+      "sha256": "3f64866a274fc80ed97f4da06ece53ea14624b3a9e57b417900a77bc2a8ecf70",
+      "notes": ""
+    },
+    {
+      "id": "flowbunch_transform_advanced",
+      "name": "Adjust transformations (advanced)",
+      "version": "0.1.1",
+      "api_version": 3,
+      "min_app": "0.12.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_transform_advanced-0.1.1.zip",
+      "sha256": "1cfc69e822a126fa55beae96e297cd56ccb4086a64c22919a0025dcd71de1c44",
+      "notes": ""
+    },
+    {
+      "id": "flowbunch_validate",
+      "name": "Validate flowBunch design",
+      "version": "0.2.0",
+      "api_version": 3,
+      "min_app": "0.11.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_validate-0.2.0.zip",
+      "sha256": "c22c1d2b267861ddea7417a0751ec57cc678e8cf20f3b6a8cf988b6c8d704641",
+      "notes": ""
+    }
+  ],
+  "r_packages": {
+    "cytoElements": {
+      "github": "SamGG/cytoElements",
+      "tag": "v0.1.1",
+      "version": "0.1.1"
+    }
+  }
+}

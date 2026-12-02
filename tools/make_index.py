@@ -3,22 +3,41 @@
 
 Usage: python tools/make_index.py --base-url https://github.com/ORG/cytoflowplugins/releases/download/TAG/
   -> dist/<id>-<version>.zip   (upload these to the GitHub release TAG)
-  -> index.json                (commit to the main branch)
+  -> index.json                (commit to the main branch; holds "r_packages" from r_packages.json if any)
 Zips are reproducible (fixed timestamps), so unchanged plugins keep the same SHA-256.
 """
 import argparse
 import hashlib
 import json
+import re
 import tomllib
 import zipfile
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
+ap.add_argument("--r-packages", default="r_packages.json", help="optional: GitHub sources of R packages")
 ap.add_argument("--base-url", required=True)
 ap.add_argument("--plugins", default="plugins")
 ap.add_argument("--dist", default="dist")
 ap.add_argument("--index", default="index.json")
 a = ap.parse_args()
+
+
+def vkey(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v))
+
+
+# R packages published on GitHub (not on CRAN): {"cytoElements": {"github": "owner/repo", "tag": "v0.3.0",
+# "version": "0.3.0"}}. The app installs the tag only when a plugin's minimum version is not met.
+r_packages = {}
+if Path(a.r_packages).is_file():
+    r_packages = json.loads(Path(a.r_packages).read_text(encoding="utf-8"))
+    for name, e in r_packages.items():
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*", str(e.get("github", ""))) \
+                or not re.fullmatch(r"v?\d+([.-]\d+)*", str(e.get("tag", ""))) \
+                or not re.fullmatch(r"\d+([.-]\d+)*", str(e.get("version", ""))):
+            raise SystemExit(f"{a.r_packages}: bad entry for {name} (need github 'owner/repo', a release "
+                             "tag like v0.3.0 -- not a branch -- and the package version)")
 
 dist = Path(a.dist)
 dist.mkdir(exist_ok=True)
@@ -28,6 +47,15 @@ for folder in sorted(p for p in Path(a.plugins).iterdir() if p.is_dir() and not 
     if d.get("user") is True:
         raise SystemExit(f"{folder.name}: 'user = true' in plugin.toml marks a plugin created in the "
                          "application; remove that line before publishing it")
+    req = d.get("requires", {})
+    for spec in [*req.get("r", []), *req.get("bioc", [])]:        # "pkg" or "pkg>=1.2.3"
+        m = re.fullmatch(r"\s*([A-Za-z][A-Za-z0-9.]*[A-Za-z0-9])\s*(?:>=\s*(\d+(?:[.-]\d+)*))?\s*", str(spec))
+        if not m:
+            raise SystemExit(f"{folder.name}: invalid R requirement {spec!r}")
+        src = r_packages.get(m[1])
+        if m[2] and src and vkey(m[2]) > vkey(src["version"]):
+            raise SystemExit(f"{folder.name}: needs {m[1]} >= {m[2]} but {a.r_packages} publishes "
+                             f"{src['version']} ({src['tag']}): release a newer tag first")
     zpath = dist / f"{d['id']}-{d['version']}.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(folder.rglob("*")):
@@ -44,5 +72,8 @@ for folder in sorted(p for p in Path(a.plugins).iterdir() if p.is_dir() and not 
         "notes": d.get("notes", ""),
     })
     print("packed", zpath)
-Path(a.index).write_text(json.dumps({"schema": 1, "plugins": entries}, indent=2), encoding="utf-8")
+index = {"schema": 1, "plugins": entries}
+if r_packages:
+    index["r_packages"] = r_packages
+Path(a.index).write_text(json.dumps(index, indent=2), encoding="utf-8")
 print("wrote", a.index)
