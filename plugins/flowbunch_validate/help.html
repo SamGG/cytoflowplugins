@@ -30,8 +30,14 @@ A batch is marked in <i>batch_is_ref</i> on a row where <i>file_is_ref</i> is ma
 an error. A check that is not ticked is not made at all, whatever the columns hold.</li>
 <li><b>Min. files per batch / condition</b>: warn about the batches and the conditions holding fewer files
 (each counted on its own, not the batch × condition combinations).</li>
+<li><b>Max. files ratio between conditions</b> and <b>Min. files per group</b>: a group is the files of one
+condition in one batch. The balance is judged in each batch and over all the files, from the ratio of the largest
+to the smallest group <i>and</i> the size of the smallest one: <i>missing</i> (a condition has no file),
+<i>fragile</i> (fewer files than the minimum, whatever the ratio), <i>unbalanced</i> (ratio above the maximum, with
+groups that are large enough: weighting or subsampling may be needed), else <i>ok</i>.</li>
 <li><b>Max. cells ratio</b>: warn when the mean number of cells per file differs by more than this factor
-between batches.</li>
+between batches, and when the number of cells of the conditions differs by more than this factor although the
+numbers of files look fine (cells are a diagnostic, they do not change the status of a group).</li>
 </ul>
 <h4>What is checked</h4>
 <p><b>Errors</b> (no flowBunch is written): rows of the file missing, added or renamed (the files are matched

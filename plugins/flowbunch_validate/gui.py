@@ -54,12 +54,22 @@ class FlowBunchValidateTool(ToolPlugin):
         self.min_files.setRange(0, 1000)
         self.min_files.setValue(2)
         self.min_files.setToolTip("Warn about the batches and conditions holding fewer files")
+        self.group_ratio = QDoubleSpinBox()
+        self.group_ratio.setRange(1.0, 1000.0)
+        self.group_ratio.setDecimals(1)
+        self.group_ratio.setValue(3.0)
+        self.group_ratio.setToolTip("Warn when the number of files of the conditions differs by more than this "
+                                    "factor, in a batch or overall")
+        self.min_group = QSpinBox()
+        self.min_group.setRange(0, 1000)
+        self.min_group.setValue(2)
+        self.min_group.setToolTip("Warn when the files of a condition in a batch (a group) are fewer than this")
         self.count_ratio = QDoubleSpinBox()
         self.count_ratio.setRange(1.0, 1000.0)
         self.count_ratio.setDecimals(1)
         self.count_ratio.setValue(3.0)
         self.count_ratio.setToolTip("Warn when the mean number of cells per file differs by more than this "
-                                    "factor between batches")
+                                    "factor between batches, or the number of cells of the conditions does")
 
         f = self.form
         f.addRow("flowBunch folder:", self.flowbunch_dir)
@@ -70,6 +80,8 @@ class FlowBunchValidateTool(ToolPlugin):
         f.addRow("", self.require_ref_file)
         f.addRow("", self.require_ref_batch)
         f.addRow("Min. files per batch / condition:", self.min_files)
+        f.addRow("Max. files ratio between conditions:", self.group_ratio)
+        f.addRow("Min. files per group (batch × condition):", self.min_group)
         f.addRow("Max. cells ratio:", self.count_ratio)
 
         self._auto_label = ""                    # the step label proposed from the draft name
@@ -283,6 +295,8 @@ class FlowBunchValidateTool(ToolPlugin):
             "require_ref_file": self.require_ref_file.isChecked(),
             "require_ref_batch": self.require_ref_batch.isChecked(),
             "min_files": self.min_files.value(),
+            "group_ratio": self.group_ratio.value(),
+            "min_group": self.min_group.value(),
             "count_ratio": self.count_ratio.value(),
         }
 
@@ -304,6 +318,10 @@ class FlowBunchValidateTool(ToolPlugin):
             box.setChecked(bool(p.get(key, default)))
         if p.get("min_files") is not None:
             self.min_files.setValue(int(p["min_files"]))
+        if p.get("group_ratio") is not None:
+            self.group_ratio.setValue(float(p["group_ratio"]))
+        if p.get("min_group") is not None:
+            self.min_group.setValue(int(p["min_group"]))
         if p.get("count_ratio") is not None:
             self.count_ratio.setValue(float(p["count_ratio"]))
         return warns

@@ -24,6 +24,9 @@ source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
 log_msg("Configuration loaded")
 # ---- Validate configuration ----------------------------------------------
 log_msg("Validating configuration...")
+# parameters added in 0.3.0: a Re-run of an older step does not hold them
+if (is.null(cfg$group_ratio)) cfg$group_ratio <- 3
+if (is.null(cfg$min_group)) cfg$min_group <- 2
 stopifnot(
   "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
   "meta_file must be empty or a string" =
@@ -35,6 +38,11 @@ stopifnot(
   "require_ref_batch must be TRUE or FALSE" = is_flag(cfg$require_ref_batch),
   "min_files must be a number" =
     is.numeric(cfg$min_files) && length(cfg$min_files) == 1,
+  "group_ratio must be a number >= 1" =
+    is.numeric(cfg$group_ratio) && length(cfg$group_ratio) == 1 &&
+      cfg$group_ratio >= 1,
+  "min_group must be a number" =
+    is.numeric(cfg$min_group) && length(cfg$min_group) == 1,
   "count_ratio must be a number >= 1" =
     is.numeric(cfg$count_ratio) && length(cfg$count_ratio) == 1 &&
       cfg$count_ratio >= 1
@@ -51,7 +59,9 @@ suppressPackageStartupMessages({
   library(ggplot2)
   library(knitr)
 })
-needed <- c("fb_design_check", "fb_diff_table", "fb_resolve_fcs")
+needed <- c(
+  "fb_design_check", "fb_group_balance", "fb_diff_table", "fb_resolve_fcs"
+)
 if (!all(needed %in% getNamespaceExports("cytoElements"))) {
   stop(
     "The installed cytoElements is too old for this plugin: install the ",
@@ -243,7 +253,9 @@ if (!is.null(fb1) && rows_ok) {
     require_ref_file = cfg$require_ref_file,
     require_ref_batch = cfg$require_ref_batch,
     min_files = cfg$min_files,
-    count_ratio = cfg$count_ratio
+    count_ratio = cfg$count_ratio,
+    max_group_ratio = cfg$group_ratio,
+    min_group = cfg$min_group
   )
 }
 issues <- rbind(extra, if (!is.null(res)) res$issues)
@@ -355,6 +367,25 @@ if (is.null(res) || is.null(res$design)) {
 ```{r batch table}
 if (!is.null(res) && nrow(res$batches)) {
   knitr::kable(res$batches, row.names = FALSE, caption = "Batches")
+}
+```
+
+```{r balance table}
+# files: ratio and size of the groups; cells: diagnostic only
+if (!is.null(res) && !is.null(res$balance)) {
+  bal <- res$balance
+  bal$ratio <- round(bal$ratio, 2)
+  bal$cells_ratio <- round(bal$cells_ratio, 2)
+  shown <- bal[, c("scope", "files", "n_min", "n_max", "ratio", "status",
+                   "reason", "cells_min", "cells_max", "cells_ratio")]
+  shown$cells_note <- ifelse(bal$cells_flag, "cells unbalanced", "")
+  knitr::kable(
+    shown, row.names = FALSE,
+    caption = paste0(
+      "Balance of the conditions per batch (files per condition: ",
+      "ratio max/min and smallest group; cells are a diagnostic)"
+    )
+  )
 }
 ```
 
