@@ -44,9 +44,9 @@ class FcsAuditPanelsTool(ToolPlugin):
 
         f = self.form                # the step label and comment rows are already there
         f.addRow("FCS folder:", self.fcs_dir)
-        f.addRow("", self.recursive)
-        f.addRow("Voltage tolerance:", self.voltage_tol)
+        f.addRow("Subfolders:", self.recursive)
         f.addRow("Range audit:", self.audit_ranges)
+        f.addRow("Voltage tolerance:", self.voltage_tol)
 
         self.fcs_dir.changed.connect(self._folder_changed)
 
