@@ -18,6 +18,24 @@ tr_state_init <- function(tab) {
   )
 }
 
+# The name of a channel as shown: "antigen (channel)", the channel alone when
+# it has no antigen
+tr_label <- function(channel, antigen) {
+  antigen <- as.character(antigen)
+  ifelse(is.na(antigen) | !nzchar(antigen), channel,
+         sprintf("%s (%s)", antigen, channel))
+}
+
+# The rows of the table of the channels
+tr_table_data <- function(state, suggested) {
+  data.frame(
+    channel = state$channel, antigen = state$antigen, method = state$method,
+    cofactor = state$cofactor,
+    changed = ifelse(tr_changed(state), "changed", ""),
+    suggested = unname(suggested[state$channel]), stringsAsFactors = FALSE
+  )
+}
+
 # TRUE for the channels whose transformation differs from the one at the start
 # (the cofactor of "none" does not count)
 tr_changed <- function(state) {
@@ -84,13 +102,13 @@ tr_plot_data <- function(cells, groups, channel, now, new, max_points = MAX_POIN
   )
 }
 
-tr_plot <- function(df, channel) {
+tr_plot <- function(df, title) {
   df$version <- factor(df$version, c("Current", "New"))
   many <- length(unique(df$group)) > 12
   ggplot2::ggplot(df, ggplot2::aes(x = value, colour = group)) +
     ggplot2::geom_density(linewidth = 0.6, na.rm = TRUE) +
     ggplot2::facet_wrap(~version, scales = "free") +
-    ggplot2::labs(title = channel, x = "transformed value", y = "density",
+    ggplot2::labs(title = title, x = "transformed value", y = "density",
                   colour = NULL) +
     ggplot2::theme_minimal() +
     ggplot2::theme(

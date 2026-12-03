@@ -174,17 +174,22 @@ tab <- DT::datatable(
   options = list(pageLength = 20, scrollX = TRUE),
   caption = "Each marker channel, before and after"
 )
-DT::formatRound(tab, c("cofactor_before", "cofactor_after"), digits = 3)
+DT::formatRound(tab, c("cofactor_before", "cofactor_after"), digits = 0)
 ```
 
 ## Channels changed
 
-```{r plots, fig.height=4}
+```{r plot size}
+# every channel that changed; the plot is as tall as their number
 shown <- compare$channel[compare$changed]
+PLOT_HEIGHT_PER_CHANNEL <- 2     # inches
+plot_height <- max(4, PLOT_HEIGHT_PER_CHANNEL * length(shown))
+```
+
+```{r plots, fig.height=plot_height}
 if (length(shown) == 0) {
   cat("No channel changed.")
 } else {
-  shown <- head(shown, 12)
   # the same cells as in the editor (same number and seed)
   fb_cells <- fb0
   fb_cells@options$do_transform <- FALSE

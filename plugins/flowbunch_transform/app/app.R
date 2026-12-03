@@ -29,7 +29,17 @@ load_data <- function(cfg) {
 }
 
 ui <- cytoflow_protect_ui(shiny::fluidPage(
-  shiny::titlePanel("Transformation of the channels"),
+  shiny::fluidRow(
+    shiny::column(8, shiny::titlePanel("Transformation of the channels")),
+    shiny::column(
+      4,
+      shiny::div(
+        style = "text-align: right; margin-top: 20px;",
+        shiny::actionButton("cancel", "Cancel"),
+        shiny::actionButton("apply", "Apply", class = "btn-primary")
+      )
+    )
+  ),
   shiny::sidebarLayout(
     shiny::sidebarPanel(
       width = 3,
@@ -37,17 +47,13 @@ ui <- cytoflow_protect_ui(shiny::fluidPage(
       shiny::radioButtons("method", "Transformation", c("asinh", "none"),
                           inline = TRUE),
       shiny::numericInput("cofactor", "Cofactor", DEFAULT_COFACTOR, min = 0.001),
-      shiny::sliderInput("log_cofactor", "Cofactor (log10 scale)", min = -1,
-                         max = 5, value = log10(DEFAULT_COFACTOR), step = 0.01),
       shiny::actionButton("suggest", "Suggest"),
       shiny::actionButton("reset", "Reset"),
       shiny::hr(),
       shiny::selectInput("group", "Colour by", choices = c("All cells" = "")),
+      shiny::p(shiny::strong("Apply to all channels")),
       shiny::actionButton("suggest_all", "Suggest for all channels"),
-      shiny::actionButton("reset_all", "Reset all channels"),
-      shiny::hr(),
-      shiny::actionButton("apply", "Apply", class = "btn-primary"),
-      shiny::actionButton("cancel", "Cancel")
+      shiny::actionButton("reset_all", "Reset all channels")
     ),
     shiny::mainPanel(
       shiny::textOutput("info"),
@@ -64,7 +70,10 @@ server <- function(input, output, session) {
     error = function(e) cytoflow_fail(conditionMessage(e))
   )
   state <- shiny::reactiveVal(tr_state_init(data$table))
-  shiny::updateSelectInput(session, "channel", choices = data$table$channel)
+  labels <- stats::setNames(
+    data$table$channel, tr_label(data$table$channel, data$table$antigen)
+  )
+  shiny::updateSelectInput(session, "channel", choices = labels)
   shiny::updateSelectInput(session, "group", choices = tr_group_choices(data$pheno))
 
   row <- shiny::reactive({
@@ -84,25 +93,21 @@ server <- function(input, output, session) {
     s <- state()[row(), ]
     shiny::updateRadioButtons(session, "method", selected = s$method)
     shiny::updateNumericInput(session, "cofactor", value = s$cofactor)
-    shiny::updateSliderInput(session, "log_cofactor", value = log10(s$cofactor))
   }
 
-  shiny::observeEvent(input$channel, show_row())
+  # the table is drawn once, then only its content changes: the order, the page
+  # and the filter chosen by the user are kept
+  table_proxy <- DT::dataTableProxy("table")
+
+  shiny::observeEvent(input$channel, {
+    show_row()
+    DT::selectRows(table_proxy, row())
+  })
   shiny::observeEvent(input$method, set_row(method = input$method), ignoreInit = TRUE)
   shiny::observeEvent(input$cofactor, {
     v <- input$cofactor
     if (!is.numeric(v) || !is.finite(v) || v <= 0) return()
     set_row(cofactor = v)
-    if (abs(log10(v) - input$log_cofactor) > 0.005) {
-      shiny::updateSliderInput(session, "log_cofactor", value = log10(v))
-    }
-  }, ignoreInit = TRUE)
-  shiny::observeEvent(input$log_cofactor, {
-    v <- signif(10^input$log_cofactor, 3)
-    if (!isTRUE(all.equal(v, input$cofactor, tolerance = 0.005))) {
-      shiny::updateNumericInput(session, "cofactor", value = v)
-      set_row(cofactor = v)
-    }
   }, ignoreInit = TRUE)
 
   shiny::observeEvent(input$suggest, {
@@ -157,26 +162,33 @@ server <- function(input, output, session) {
       new = list(method = s$method, cofactor = s$cofactor)
     )
   })
-  output$plot <- shiny::renderPlot(tr_plot(plot_data(), input$channel))
+  output$plot <- shiny::renderPlot(
+    tr_plot(plot_data(), names(labels)[labels == input$channel])
+  )
   output$info <- shiny::renderText(sprintf(
     "%s: %s cells from %d file(s); %d channel(s) changed.", data$name,
     format(nrow(data$cells), big.mark = ","), nrow(data$pheno),
     sum(tr_changed(state()))
   ))
   output$table <- DT::renderDT({
-    s <- state()
-    shown <- data.frame(
-      channel = s$channel, antigen = s$antigen, method = s$method,
-      cofactor = s$cofactor, changed = ifelse(tr_changed(s), "changed", ""),
-      suggested = unname(data$suggested[s$channel]), stringsAsFactors = FALSE
-    )
-    chosen <- shiny::isolate(if (is.null(input$channel)) NULL else row())
-    DT::datatable(
+    # drawn once, whatever the channel list holds yet: nothing here may stop
+    # the drawing (a req() would leave the table empty for good)
+    shown <- tr_table_data(shiny::isolate(state()), data$suggested)
+    chosen <- match(shiny::isolate(input$channel), shown$channel)
+    if (length(chosen) != 1 || is.na(chosen)) chosen <- 1L    # the first channel
+    tab <- DT::datatable(
       shown, rownames = FALSE,
       selection = list(mode = "single", selected = chosen),
       options = list(pageLength = 15, dom = "tip")
     )
+    DT::formatRound(tab, c("cofactor", "suggested"), digits = 0)
   })
+  shiny::observeEvent(state(), {
+    DT::replaceData(
+      table_proxy, tr_table_data(state(), data$suggested), rownames = FALSE,
+      resetPaging = FALSE, clearSelection = "none"
+    )
+  }, ignoreInit = TRUE)
 
   shiny::observeEvent(input$apply, {
     cytoflow_finish(c(
