@@ -181,7 +181,14 @@ class FlowBunchSamplingTool(ToolPlugin):
         for combo in (self.count_col, self.cond_col, self.batch_col, self.file_weight_col):
             combo.set_table(table)
         self.columns_note.setText(note)
+        for role, combo, default in (("count", self.count_col, "TOT"), ("condition", self.cond_col, "condition"),
+                                     ("batch", self.batch_col, "batch")):
+            self.propose_column(combo, role, default)             # what was chosen before in this workspace
         self._update_hints()
+
+    def remember_choices(self) -> None:
+        for role, combo in (("count", self.count_col), ("condition", self.cond_col), ("batch", self.batch_col)):
+            self.remember_column(role, combo.text())
 
     def _update_hints(self) -> None:
         """The values of the condition and batch columns, as an example of the weights."""

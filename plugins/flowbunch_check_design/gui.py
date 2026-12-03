@@ -92,6 +92,11 @@ class FlowBunchCheckDesignTool(ToolPlugin):
         self.flowbunch_dir.edit.textChanged.connect(lambda _: self._reload_columns())
         self._reload_columns()
 
+    def remember_choices(self) -> None:
+        for role, combo in (("batch", self.batch_col), ("condition", self.condition_col),
+                            ("count", self.count_col)):
+            self.remember_column(role, combo.text())
+
     # ---- the columns of the pheno table
     def _reload_columns(self) -> None:
         """List the columns of the pheno sheet of <name>-meta.xlsx in the flowBunch folder (when it is there)."""
@@ -113,6 +118,9 @@ class FlowBunchCheckDesignTool(ToolPlugin):
         for combo in (self.batch_col, self.condition_col, self.count_col):
             combo.set_table(table)
         self.columns_note.setText(note)
+        for role, combo, default in (("batch", self.batch_col, "batch"), ("condition", self.condition_col, "condition"),
+                                     ("count", self.count_col, "TOT")):
+            self.propose_column(combo, role, default)             # what was chosen before in this workspace
 
     # ---- the tool
     def validate(self) -> str | None:
