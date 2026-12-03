@@ -1,4 +1,4 @@
-id = "flowbunch_sampling"
+id = "flowbunch_design_sampling"
 name = "Design sampling counts"
 category = "FlowBunch"
 tooltip = "Decide how many cells to draw from each file of a flowBunch, balanced across batches and conditions, and write the counts to a new column of the pheno table."
