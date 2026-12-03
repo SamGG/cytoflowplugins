@@ -22,9 +22,11 @@ from cytoflowgui.widgets import ColumnSelector
 # the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
 SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
 NO_DRAFT = "(none)"
-# Never replaced or removed, and not listed among the columns to remove. file_name and sample_id are needed by
-# fb_check_pheno; the others come from the FCS files (the header keywords and the acquisition date and time).
-PROTECTED = ("file_name", "sample_id", "PAR", "TOT", "DATE", "BTIM", "ETIM", "acq_datetime", "acq_date")
+# The rules of cytoElements::fb_meta_restore(), applied by the script.
+# Never removed, and not listed among the columns to remove: what identifies the files and their events.
+KEPT = ("file_name", "sample_id", "file_no", "TOT", "acq_datetime", "acq_date")
+# Never replaced: those above, and the other columns that come from the FCS files (these can be removed).
+PROTECTED = KEPT + ("PAR", "DATE", "BTIM", "ETIM")
 PREVIEW_ROWS = 200
 
 
@@ -177,10 +179,10 @@ class FlowBunchAnnotatePhenoTool(ToolPlugin):
     # ---- remove columns
     def _build_remove_box(self) -> QGroupBox:
         box = QGroupBox("Remove columns")
-        self.columns = ColumnSelector(multi=True, protected=PROTECTED, rows=5)
+        self.columns = ColumnSelector(multi=True, protected=KEPT, rows=5)
         self.remove_btn = QPushButton("Remove")
         self.remove_btn.setToolTip("Remove the selected columns from the draft. "
-                                   "The columns that come from the FCS files, and file_name and sample_id, are not listed.")
+                                   "The columns the flowBunch needs (file_name, sample_id, file_no, TOT, acquisition date) are not listed.")
         self.remove_btn.setFixedWidth(self.add_btn.sizeHint().width())      # as small as "Add to the draft"
         self.columns.add_button(self.remove_btn)                    # on the line that counts the selected columns
         lay = QVBoxLayout(box)
@@ -296,7 +298,7 @@ class FlowBunchAnnotatePhenoTool(ToolPlugin):
             return
         try:
             for n in names:
-                metatable.drop_column(draft.path, "pheno", n, protected=PROTECTED)
+                metatable.drop_column(draft.path, "pheno", n, protected=KEPT)
         except metatable.MetaError as e:
             QMessageBox.warning(self, "Remove columns", str(e))
         self._reload_table()

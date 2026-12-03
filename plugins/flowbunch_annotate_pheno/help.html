@@ -20,19 +20,37 @@ match. A file where the pattern is not found gets an empty cell.</li>
 <li><b>Prefix</b> and <b>Suffix</b>: text added before and after what the pattern found, for instance the prefix
 <i>B</i> turns <i>2</i> into <i>B2</i>. Nothing is added to a file where the pattern is not found.</li>
 <li><b>Ignore the folders</b>: the pattern is applied to the name of the file, not to the folders of its path.</li>
-<li><b>Replace</b>: needed to overwrite a column that already exists. These columns can never be
-replaced or removed, and are not listed under <b>Remove columns</b>: <i>file_name</i>, <i>sample_id</i> (the flowBunch
-needs them), and the ones that come from the FCS files: <i>PAR</i>, <i>TOT</i>, <i>DATE</i>, <i>BTIM</i>, <i>ETIM</i>,
-<i>acq_datetime</i> and <i>acq_date</i>.</li>
+<li><b>Replace</b>: needed to overwrite a column that already exists. These columns can never be replaced:
+<i>file_name</i>, <i>sample_id</i>, <i>file_no</i>, <i>TOT</i>, <i>acq_datetime</i>, <i>acq_date</i>, <i>PAR</i>,
+<i>DATE</i>, <i>BTIM</i> and <i>ETIM</i>. The first six cannot be removed either, and are not listed under
+<b>Remove columns</b>.</li>
 <li><b>Restart</b> copies the original again and keeps your edited copy in the backup folder of the draft: use it to
 undo. <b>Open</b> opens the draft in Excel for edits by hand; close the file in Excel before adding or removing a
 column here.</li>
 </ul>
-<p>The report starts with a verdict. <b>COMPLIANT</b> (green): the metadata fits the flowBunch and the annotated
-flowBunch was written. <b>NOT COMPLIANT</b> (red): nothing was written, for instance because the draft adds, removes or
-renames files or channels, changes <i>file_no</i>, or lacks <i>file_name</i> or <i>sample_id</i>. The step itself ends
-normally: read the verdict. Only the fit to the flowBunch is checked, not the experimental design (batches, conditions,
-references): run <b>Validate flowBunch design</b> on the result.</p>
+<p>The report starts with a verdict. <b>COMPLIANT</b> (green): the annotated flowBunch was written. <b>NOT
+COMPLIANT</b> (red): nothing was written. The step itself ends normally: read the verdict. The experimental design
+(batches, conditions, references) is not checked: run <b>Validate flowBunch design</b> on the result.</p>
+<h4>What is restored, accepted or refused</h4>
+<p><i>Restored</i>: taken back from the input flowBunch, and the report says so. <i>Refused</i>: no flowBunch is
+written. A column is restored only if the input flowBunch had it.</p>
+<ul>
+<li><b>pheno</b>: <i>sample_id</i> (removed or blank) and <i>file_no</i> (removed or changed) are restored. A
+removed row leaves the file out of further analysis; this is refused when the flowBunch holds cells. Removing
+<i>file_name</i>, and adding, renaming or duplicating a file, are refused. Other columns and values are free, and
+the rows may be sorted.</li>
+<li><b>panel</b>: removed channels, and <i>antigen</i> (removed or blank), are restored. Removing
+<i>fcs_colname</i>, and adding, renaming or duplicating a channel, are refused.</li>
+<li><b>Transformations</b>: removed transformation and display limit columns are restored, as well as a blank
+cofactor that the method needs. An unknown method or an invalid cofactor is refused. When the cells of the
+flowBunch are already transformed, the method, cofactor and offset cannot change: they are restored.</li>
+<li><b>FCS files</b>: <i>TOT</i>, <i>acq_datetime</i> and <i>acq_date</i> are restored when removed or changed.
+<i>PAR</i>, <i>DATE</i>, <i>BTIM</i> and <i>ETIM</i> may be removed, but changed values are restored. A file that
+cannot be found is refused.</li>
+<li><b>Other</b>: a missing sheet is restored; a missing or unreadable metadata file is refused. Cells stored in
+the input flowBunch are kept. The resulting flowBunch must be consistent (unique files, channels and
+<i>file_no</i>, usable transformations, cells that match the tables).</li>
+</ul>
 
 <h4>Regular expressions: the basics</h4>
 <p>A regular expression describes a piece of text. The tool looks for the first place in the file name where it
