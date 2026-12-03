@@ -210,17 +210,15 @@ tab <- DT::datatable(
   options = list(pageLength = 20, scrollX = TRUE),
   caption = "Each marker channel, before and after"
 )
-DT::formatRound(
-  tab, c("cofactor_before", "offset_before", "cofactor_after", "offset_after"),
-  digits = 3
-)
+tab <- DT::formatRound(tab, c("cofactor_before", "cofactor_after"), digits = 0)
+DT::formatRound(tab, c("offset_before", "offset_after"), digits = 3)
 ```
 
 ## Channels changed
 
 ```{r load cells}
 # the same cells as in the editor (same number and seed)
-shown <- head(changed_channels, 6)
+shown <- changed_channels
 markers <- after$channel
 sfb <- NULL
 if (length(shown) > 0) {
@@ -243,16 +241,16 @@ if (length(shown) > 0) {
     }
     o[1]
   }
-  if (length(changed_channels) > length(shown)) {
-    note(
-      "The views of the first %d changed channels are shown (of %d).",
-      length(shown), length(changed_channels)
-    )
-  }
 }
 ```
 
-```{r before and after, fig.height=6}
+```{r plot size}
+# the height of the density plot follows the number of channels that changed
+PLOT_HEIGHT_PER_CHANNEL <- 2
+plot_height <- max(4, PLOT_HEIGHT_PER_CHANNEL * length(shown))
+```
+
+```{r before and after, fig.height=plot_height}
 if (length(shown) > 0) {
   # the cells transformed with the panel before, and with the panel after
   sfb_before <- sfb
