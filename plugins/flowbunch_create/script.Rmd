@@ -165,18 +165,35 @@ if (is.null(written)) {
 
 ## Tables
 
+```{r table helper}
+# an interactive table of all the rows, 20 per page; decimals shown with 2 digits
+data_table <- function(df, caption) {
+  df <- as.data.frame(df)
+  tab <- DT::datatable(
+    df, rownames = FALSE, filter = "top", caption = caption,
+    options = list(
+      pageLength = 20, lengthMenu = c(10, 20, 50, 100), scrollX = TRUE
+    )
+  )
+  decimals <- names(df)[vapply(
+    df, function(x) is.double(x) && !inherits(x, c("Date", "POSIXt")) &&
+      any(x != round(x), na.rm = TRUE), logical(1)
+  )]
+  if (length(decimals)) tab <- DT::formatRound(tab, decimals, digits = 2)
+  tab
+}
+```
+
 ### Pheno table
 
-```{r pheno, results='asis', echo=FALSE}
-print(knitr::kable(head(fb@pheno, 20), digits = 2,
-  caption = "Pheno Table (first 20 rows)"))
+```{r pheno}
+data_table(fb@pheno, "Pheno table")
 ```
 
 ### Panel table
 
-```{r panel, results='asis', echo=FALSE}
-print(knitr::kable(fb@panel, digits = 2,
-  caption = "Panel Table"))
+```{r panel}
+data_table(fb@panel, "Panel table")
 ```
 
 ## Plots
