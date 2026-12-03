@@ -6,10 +6,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFormLayout, QLineEdit, QToolButton, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QFormLayout, QLabel, QLineEdit, QToolButton, QVBoxLayout, QWidget,
 )
 
 from cytoflowgui.api import ToolPlugin
+from cytoflowgui.services import metatable
+from cytoflowgui.widgets import ColumnCombo, ColumnListEdit, split_names
 
 # the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
 SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
@@ -32,14 +34,10 @@ def flowbunch_names(folder: Path) -> list[str]:
     return sorted(names)
 
 
-def parse_columns(text: str) -> list[str] | None:
-    """'batch, condition' -> ['batch', 'condition']; None when empty."""
-    cols: list[str] = []
-    for part in re.split(r"[,;\n]+", text):
-        part = part.strip()
-        if part and part not in cols:
-            cols.append(part)
-    return cols or None
+def parse_columns(text: str, known=()) -> list[str] | None:
+    """'batch, condition' -> ['batch', 'condition']; None when empty. See `widgets.split_names` for the
+    separators; `known` are the columns of the table."""
+    return split_names(text, known) or None
 
 
 class Collapsible(QWidget):
@@ -78,7 +76,11 @@ class FlowBunchExportFcsTool(ToolPlugin):
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
         self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds")
-        self.counts_col = QLineEdit()
+        # the columns of the pheno table are listed when the folder holds one flowBunch; a name can still be typed
+        self.table = None
+        self.columns_note = QLabel()
+        self.columns_note.setStyleSheet("color: gray")
+        self.counts_col = ColumnCombo(numeric_only=True, exclude=("PAR",))
         self.counts_col.setPlaceholderText("e.g. sampling_counts_100k (made by Design sampling counts)")
         self.counts_col.setToolTip("Column of the pheno table holding the number of cells to draw in each file")
         self.by = QComboBox()
@@ -86,12 +88,14 @@ class FlowBunchExportFcsTool(ToolPlugin):
             self.by.addItem(label, key)
 
         self.advanced = Collapsible("Advanced")
-        self.batch_col = QLineEdit("batch")
+        self.batch_col = ColumnCombo(allow_empty=True)
+        self.batch_col.setText("batch")
         self.batch_col.setToolTip("Pheno column of the batch: used to group the files, and appended by default")
-        self.cond_col = QLineEdit("condition")
+        self.cond_col = ColumnCombo(allow_empty=True)
+        self.cond_col.setText("condition")
         self.cond_col.setToolTip("Pheno column of the condition: used to group the files, and appended by default")
-        self.annotate = QLineEdit()
-        self.annotate.setPlaceholderText("optional: batch, condition (empty = the batch and condition columns)")
+        self.annotate = ColumnListEdit(exclude=RESERVED)         # file_no and cell_no are always appended
+        self.annotate.setPlaceholderText("empty = no column appended")
         self.annotate.setToolTip(
             "Pheno columns appended to the cells as <column>_no channels holding an integer code. "
             "file_no and cell_no are always appended.")
@@ -99,17 +103,73 @@ class FlowBunchExportFcsTool(ToolPlugin):
         self.seed.setPlaceholderText("optional: empty = one is drawn and written in the report")
         self.transform = QCheckBox("Transform each channel of the flowBunch (default: only compensation is applied)")
         af = self.advanced.form
-        af.addRow("Batch column:", self.batch_col)
         af.addRow("Condition column:", self.cond_col)
+        af.addRow("Batch column:", self.batch_col)
         af.addRow("Columns appended:", self.annotate)
         af.addRow("Seed:", self.seed)
         af.addRow("Transformation:", self.transform)
 
         f = self.form
         f.addRow("flowBunch folder:", self.flowbunch_dir)
+        f.addRow("", self.columns_note)
         f.addRow("Cell count column:", self.counts_col)
         f.addRow("Concatenation:", self.by)
         f.addRow(self.advanced)
+
+        self._auto_annotate = ""                 # what the form wrote in 'Columns appended'
+        self._annotate_custom = False            # the user changed it: the form leaves it alone
+        self._filling = False
+        self.annotate.changed.connect(self._annotate_changed)
+        self.flowbunch_dir.edit.textChanged.connect(lambda _: self._reload_columns())
+        self.batch_col.editTextChanged.connect(lambda _: self._fill_annotate())
+        self.cond_col.editTextChanged.connect(lambda _: self._fill_annotate())
+        self._reload_columns()
+
+    # ---- the columns of the pheno table
+    def _reload_columns(self) -> None:
+        """List the columns of the pheno sheet of <name>-meta.xlsx in the flowBunch folder (when it is there)."""
+        folder, table, note = self.flowbunch_dir.path(), None, ""
+        if folder and Path(folder).is_dir():
+            names = flowbunch_names(Path(folder))
+            meta = Path(folder) / f"{names[0]}-meta.xlsx" if len(names) == 1 else None
+            if meta is None:
+                note = "Select a folder with one flowBunch to list the columns of its pheno table."
+            elif not meta.is_file():
+                note = f"{meta.name} not found: type the names of the columns."
+            else:
+                try:
+                    table = metatable.read_table(meta, "pheno")
+                    note = f"Columns of the pheno table of {meta.name} ({table.n_rows} files)."
+                except metatable.MetaError as e:
+                    note = f"The columns cannot be listed ({e}): type the names of the columns."
+        self.table = table
+        for widget in (self.counts_col, self.batch_col, self.cond_col, self.annotate):
+            widget.set_table(table)
+        self.columns_note.setText(note)
+        self.propose_column(self.batch_col, "batch", "batch")      # what was chosen before in this workspace
+        self.propose_column(self.cond_col, "condition", "condition")
+        self._fill_annotate()
+
+    def _fill_annotate(self) -> None:
+        """Write in 'Columns appended' the condition and batch columns (those the table has, when there is one),
+        until the user changes the field: their list, even empty, is then kept."""
+        names = []
+        for name in (self.cond_col.text(), self.batch_col.text()):
+            if name and name not in names and (self.table is None or self.table.has_column(name)):
+                names.append(name)
+        self._auto_annotate = ", ".join(names)
+        if not self._annotate_custom:
+            self._filling = True
+            self.annotate.setText(self._auto_annotate)
+            self._filling = False
+
+    def _annotate_changed(self) -> None:
+        if not self._filling:                    # typed or ticked; writing the filled value back resumes filling
+            self._annotate_custom = self.annotate.text() != self._auto_annotate
+
+    def remember_choices(self) -> None:
+        self.remember_column("batch", self.batch_col.text())
+        self.remember_column("condition", self.cond_col.text())
 
     def validate(self) -> str | None:
         folder = self.flowbunch_dir.path()
@@ -127,7 +187,7 @@ class FlowBunchExportFcsTool(ToolPlugin):
             return "One file per batch needs the batch column (Advanced)."
         if by == "condition" and not self.cond_col.text().strip():
             return "One file per condition needs the condition column (Advanced)."
-        bad = [c for c in (parse_columns(self.annotate.text()) or []) if c in RESERVED]
+        bad = [c for c in self.annotate.selected() if c in RESERVED]
         if bad:
             return f"{', '.join(bad)} is always appended: remove it from the columns appended."
         seed = self.seed.text().strip()
@@ -143,13 +203,14 @@ class FlowBunchExportFcsTool(ToolPlugin):
             "by": self.by.currentData(),
             "batch_col": self.batch_col.text().strip() or None,
             "cond_col": self.cond_col.text().strip() or None,
-            "annotate": parse_columns(self.annotate.text()),
+            "annotate": self.annotate.selected(),          # what the field lists; empty: no column
             "seed": int(seed) if seed else None,
             "transform": self.transform.isChecked(),
         }
 
     def apply_parameters(self, p: dict) -> list[str]:
         warns = []
+        self._annotate_custom = False
         folder = p.get("flowbunch_dir") or ""
         self.flowbunch_dir.edit.setText(folder)
         if folder and not Path(folder).is_dir():
@@ -160,10 +221,15 @@ class FlowBunchExportFcsTool(ToolPlugin):
         # a level that was turned off stays off: a missing key keeps the default
         self.batch_col.setText(p["batch_col"] or "" if "batch_col" in p else "batch")
         self.cond_col.setText(p["cond_col"] or "" if "cond_col" in p else "condition")
-        self.annotate.setText(", ".join(p.get("annotate") or []))
+        saved = p.get("annotate")
+        if saved is None:                        # an older step that saved no list: filled as in a new form
+            self._fill_annotate()
+        else:
+            self.annotate.set_selected(saved)
+            self._annotate_custom = True         # the saved list is kept, whatever the columns chosen
         self.seed.setText("" if p.get("seed") is None else str(p["seed"]))
         self.transform.setChecked(bool(p.get("transform")))
-        if any((p.get("annotate"), p.get("seed") is not None, p.get("transform"),
+        if any((self.annotate.text() != self._auto_annotate, p.get("seed") is not None, p.get("transform"),
                 p.get("batch_col", "batch") != "batch", p.get("cond_col", "condition") != "condition")):
             self.advanced.set_open(True)
         return warns

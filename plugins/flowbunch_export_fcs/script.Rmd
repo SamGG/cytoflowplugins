@@ -24,6 +24,8 @@ source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
 log_msg("Configuration loaded")
 # ---- Validate configuration ----------------------------------------------
 log_msg("Validating configuration...")
+# no column to append comes as an empty list; NULL (older steps) means the batch and condition columns
+if (is.list(cfg$annotate) && !length(cfg$annotate)) cfg$annotate <- character(0)
 is_number <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x)
 text_or_null <- function(x) is.null(x) || is_text(x)
 stopifnot(
