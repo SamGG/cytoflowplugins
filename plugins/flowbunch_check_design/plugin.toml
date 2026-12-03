@@ -1,0 +1,24 @@
+id = "flowbunch_check_design"
+name = "Check flowBunch design"
+category = "FlowBunch"
+tooltip = "Check the batches, conditions and references of a flowBunch as it is saved, and report the balance of the design. Nothing is written."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchCheckDesignTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+# 0.13.0: widgets.ColumnCombo and services/metatable.py
+app = "0.13.0"
+python = []
+r = ["cytoElements>=0.1.3", "ggplot2", "knitr", "jsonlite", "rmarkdown"]
+bioc = []
+
+# input: the folder of a flowBunch, the data folder of a creation, a validation or an annotation step
+[[inputs]]
+param = "flowbunch_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "flowBunch folder"

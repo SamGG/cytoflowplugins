@@ -1,0 +1,258 @@
+---
+title: "Check flowBunch design"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 8, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "batch_col must be a non-empty string" = is_text(cfg$batch_col),
+  "condition_col must be a non-empty string" = is_text(cfg$condition_col),
+  "count_col must be a non-empty string" = is_text(cfg$count_col),
+  "require_batch must be TRUE or FALSE" = is_flag(cfg$require_batch),
+  "require_condition must be TRUE or FALSE" = is_flag(cfg$require_condition),
+  "require_ref_file must be TRUE or FALSE" = is_flag(cfg$require_ref_file),
+  "require_ref_batch must be TRUE or FALSE" = is_flag(cfg$require_ref_batch),
+  "min_files must be a number" =
+    is.numeric(cfg$min_files) && length(cfg$min_files) == 1,
+  "group_ratio must be a number >= 1" =
+    is.numeric(cfg$group_ratio) && length(cfg$group_ratio) == 1 &&
+      cfg$group_ratio >= 1,
+  "min_group must be a number" =
+    is.numeric(cfg$min_group) && length(cfg$min_group) == 1,
+  "count_ratio must be a number >= 1" =
+    is.numeric(cfg$count_ratio) && length(cfg$count_ratio) == 1 &&
+      cfg$count_ratio >= 1
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(ggplot2)
+  library(knitr)
+})
+if (!"fb_design_check" %in% getNamespaceExports("cytoElements")) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r read}
+# ---- Read the flowBunch ---------------------------------------------------
+# the snapshot is what later steps read: it is what gets checked
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+fb_name <- fb@storage$basen
+log_msg("Pheno rows: %d, Panel rows: %d", nrow(fb@pheno), nrow(fb@panel))
+
+# the problems found, one row each
+issue <- function(level, check, message) {
+  data.frame(
+    level = level, check = check, message = message, stringsAsFactors = FALSE
+  )
+}
+extra <- issue(character(0), character(0), character(0))
+
+# the count column: fb_design_check() would leave the cells out without a word
+count_ok <- TRUE
+if (!cfg$count_col %in% colnames(fb@pheno)) {
+  count_ok <- FALSE
+  extra <- rbind(extra, issue(
+    "warning", "cells",
+    sprintf("The pheno table has no column '%s': the cells are not checked.",
+            cfg$count_col)
+  ))
+} else if (!is.numeric(fb@pheno[[cfg$count_col]])) {
+  count_ok <- FALSE
+  extra <- rbind(extra, issue(
+    "warning", "cells",
+    sprintf("The column '%s' is not numeric: the cells are not checked.",
+            cfg$count_col)
+  ))
+}
+```
+
+```{r check design}
+# ---- Check the design -------------------------------------------------------
+res <- fb_design_check(
+  fb,
+  batch_col = cfg$batch_col,
+  condition_col = cfg$condition_col,
+  count_col = cfg$count_col,
+  require_batch = cfg$require_batch,
+  require_condition = cfg$require_condition,
+  require_ref_file = cfg$require_ref_file,
+  require_ref_batch = cfg$require_ref_batch,
+  min_files = cfg$min_files,
+  count_ratio = cfg$count_ratio,
+  max_group_ratio = cfg$group_ratio,
+  min_group = cfg$min_group
+)
+issues <- rbind(extra, res$issues)
+n_errors <- sum(issues$level == "error")
+n_warnings <- sum(issues$level == "warning")
+valid <- n_errors == 0
+if (valid) {
+  log_msg("Design valid: %d warning(s)", n_warnings)
+} else {
+  log_msg("DESIGN NOT VALID: %d error(s), %d warning(s)", n_errors, n_warnings)
+  for (m in issues$message[issues$level == "error"]) log_msg("  error: %s", m)
+}
+```
+
+## Verdict
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# An error in a report chunk is kept in the report and does not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+if (valid) {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+      "padding:8px 12px\"><b>VALID</b>: the design of %d files passed the ",
+      "checks (%d warning(s)).</div>\n\n"
+    ),
+    nrow(fb@pheno), n_warnings
+  ))
+} else {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:#fdecea;border-left:6px solid #c62828;",
+      "padding:8px 12px\"><b>NOT VALID</b>: %d error(s), %d warning(s). ",
+      "Fix the metadata (for instance with <i>Validate flowBunch design</i>) ",
+      "and check again.</div>\n\n"
+    ),
+    n_errors, n_warnings
+  ))
+}
+```
+
+```{r issues}
+if (nrow(issues)) {
+  issues <- issues[order(issues$level != "error"), ]
+  knitr::kable(issues, row.names = FALSE, caption = "Problems found")
+} else {
+  cat("No problem found.")
+}
+```
+
+## Summary
+
+```{r summary}
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb_name,
+    "flowBunch folder" = src_dir,
+    "Files" = nrow(fb@pheno),
+    "Batch column" = cfg$batch_col,
+    "Condition column" = cfg$condition_col,
+    "Cell count column" = cfg$count_col,
+    "Errors" = n_errors, "Warnings" = n_warnings,
+    "Verdict" = ifelse(valid, "valid", "not valid")
+  )
+)
+knitr::kable(info)
+```
+
+## Design
+
+```{r design table}
+if (is.null(res$design)) {
+  cat("No design to show: files need a batch and a condition.")
+} else {
+  knitr::kable(
+    as.data.frame.matrix(res$design), caption = "Files per batch (rows) and condition (columns)"
+  )
+}
+```
+
+```{r batch table}
+if (nrow(res$batches)) {
+  knitr::kable(res$batches, row.names = FALSE, caption = "Batches")
+}
+```
+
+```{r balance table}
+# files: ratio and size of the groups; cells: diagnostic only
+if (!is.null(res$balance)) {
+  bal <- res$balance
+  bal$ratio <- round(bal$ratio, 2)
+  bal$cells_ratio <- round(bal$cells_ratio, 2)
+  shown <- bal[, c("scope", "files", "n_min", "n_max", "ratio", "status",
+                   "reason", "cells_min", "cells_max", "cells_ratio")]
+  shown$cells_note <- ifelse(bal$cells_flag, "cells unbalanced", "")
+  knitr::kable(
+    shown, row.names = FALSE,
+    caption = paste0(
+      "Balance of the conditions per batch (files per condition: ",
+      "ratio max/min and smallest group; cells are a diagnostic)"
+    )
+  )
+}
+```
+
+```{r design plot}
+if (!is.null(res$design)) {
+  counts <- as.data.frame(res$design, stringsAsFactors = FALSE)
+  ggplot(counts, aes(x = condition, y = batch, fill = Freq)) +
+    geom_tile(colour = "white") +
+    geom_text(aes(label = Freq)) +
+    scale_fill_gradient(low = "#F2F2F2", high = "#2E9ECE", name = "Files") +
+    labs(title = "Files per batch and condition", x = "Condition", y = "Batch") +
+    theme_minimal() +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+}
+```
+
+```{r cells plot}
+if (count_ok && nrow(res$batches) && any(res$batches$cells > 0)) {
+  ggplot(res$batches, aes(x = batch, y = cells)) +
+    geom_col(fill = "#2E9ECE", alpha = 0.8) +
+    labs(
+      title = "Cells per batch", x = "Batch",
+      y = paste0("Total cell count (", cfg$count_col, ")")
+    ) +
+    theme_minimal() +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+}
+```
+
+## Output
+
+Nothing is written: this step only checks the flowBunch.
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```
