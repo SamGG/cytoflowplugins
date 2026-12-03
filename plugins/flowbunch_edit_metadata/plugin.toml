@@ -1,0 +1,30 @@
+id = "flowbunch_edit_metadata"
+name = "Edit flowBunch metadata"
+category = "FlowBunch"
+tooltip = "Edit a copy of the metadata of a flowBunch, report what was changed, and write the flowBunch with the new metadata."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchEditMetadataTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+app = "0.11.0"
+python = []
+r = ["cytoElements>=0.1.4", "knitr", "jsonlite", "rmarkdown"]
+bioc = []
+
+# input: the folder of a flowBunch, the data folder of a step that wrote one
+[[inputs]]
+param = "flowbunch_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "flowBunch folder"
+
+# input: the metadata file edited by the user (a copy of <name>-meta.xlsx)
+[[inputs]]
+param = "meta_file"
+kind = "table"
+lineage = false
+label = "Edited metadata file"

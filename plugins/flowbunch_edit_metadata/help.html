@@ -1,0 +1,49 @@
+<h3>Edit flowBunch metadata</h3>
+<p>Lets you edit the metadata of a <b>flowBunch</b> (the <i>pheno</i> and <i>panel</i> sheets), reports what was
+changed, and writes the flowBunch with the new metadata. The step that produced the input flowBunch is never
+modified. The experimental design is not checked: use <i>Validate flowBunch design</i> for that.</p>
+<h4>How to use it</h4>
+<ol>
+<li>Select the flowBunch folder and click <b>New draft…</b>: the tool copies <i>&lt;name&gt;-meta.xlsx</i> and
+opens the copy in Excel. Edit it, without adding or renaming files or channels (see below). Save the file.</li>
+<li>Close the file in Excel, then click <b>Run</b>.</li>
+<li>Read the report. If it says <i>NOT WRITTEN</i>, click <b>Open</b>, fix the draft and run again. Each run is
+a step: delete the attempts you do not need.</li>
+</ol>
+<ul>
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the
+<i>data/</i> folder of a <i>Create flowBunch</i> step (<b>From step…</b>). It must hold one flowBunch.</li>
+<li><b>Drafted metadata</b>: a copy of the metadata that you edit. It is kept in the workspace, not in a step.
+A flowBunch can have several drafts: pick one in the list. <b>New draft…</b> asks for a name, <b>Open</b> opens
+the draft again, <b>Restart</b> copies the original again (your edited copy is kept in a backup folder of the
+draft), <b>Delete</b> removes it. The step label proposed is <i>edit_&lt;draft&gt;</i>. The drafts of this tool
+are separate from those of <i>Validate flowBunch design</i>.</li>
+<li><b>Edited metadata</b>: the file that is read, filled in when you pick a draft. You can also choose a copy
+of <i>&lt;name&gt;-meta.xlsx</i> that you made yourself. Empty: the file of the flowBunch folder is read as it
+is.</li>
+</ul>
+<h4>What is restored, accepted or refused</h4>
+<p><i>Restored</i>: taken back from the input flowBunch, and the report says so. <i>Refused</i>: no flowBunch is
+written. A column is restored only if the input flowBunch had it.</p>
+<ul>
+<li><b>pheno</b>: <i>sample_id</i> (removed or blank) and <i>file_no</i> (removed or changed) are restored. A
+removed row leaves the file out of further analysis; this is refused when the flowBunch holds cells. Removing
+<i>file_name</i>, and adding, renaming or duplicating a file, are refused. Other columns and values are free, and
+the rows may be sorted.</li>
+<li><b>panel</b>: removed channels, and <i>antigen</i> (removed or blank), are restored. Removing
+<i>fcs_colname</i>, and adding, renaming or duplicating a channel, are refused.</li>
+<li><b>Transformations</b>: removed transformation and display limit columns are restored, as well as a blank
+cofactor that the method needs. An unknown method or an invalid cofactor is refused. When the cells of the
+flowBunch are already transformed, the method, cofactor and offset cannot change: they are restored.</li>
+<li><b>FCS files</b>: <i>TOT</i>, <i>acq_datetime</i> and <i>acq_date</i> are restored when removed or changed.
+<i>PAR</i>, <i>DATE</i>, <i>BTIM</i> and <i>ETIM</i> may be removed, but changed values are restored. A file that
+cannot be found is refused.</li>
+<li><b>Other</b>: a missing sheet is restored; a missing or unreadable metadata file is refused. Cells stored in
+the input flowBunch are kept. The resulting flowBunch must be consistent (unique files, channels and
+<i>file_no</i>, usable transformations, cells that match the tables).</li>
+</ul>
+<h4>Output</h4>
+<p>The report shows whether the flowBunch was written, the problems found and the values restored, and the
+accepted changes compared with the input flowBunch. The step folder then holds <i>data/</i> with the new flowBunch
+(<i>&lt;name&gt;-meta.xlsx</i> and <i>&lt;name&gt;-flowBunch.rds</i>), which later steps can use. The step ends
+with the status <i>ok</i> even when nothing was written: read the report.</p>
