@@ -1,0 +1,558 @@
+---
+title: "Import analysis results"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+stopifnot(
+  "export_dir must be a non-empty string" = is_text(cfg$export_dir),
+  "analyzed_file must be a non-empty string" = is_text(cfg$analyzed_file),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "reports_dir must be given by cytoflowgui" = is_text(cfg$reports_dir),
+  "file_no_channel must be a non-empty string" = is_text(cfg$file_no_channel),
+  "cell_no_channel must be a non-empty string" = is_text(cfg$cell_no_channel),
+  "a dimension reduction or a clustering is needed" =
+    length(cfg$dr) > 0 || length(cfg$clusters) > 0
+)
+# read from JSON: a data.frame, or an empty list
+dr <- list()
+if (length(cfg$dr)) {
+  dr <- Map(c, as.character(cfg$dr$x), as.character(cfg$dr$y))
+  names(dr) <- as.character(cfg$dr$name)
+}
+clusters <- character(0)
+if (length(cfg$clusters)) {
+  clusters <- as.character(cfg$clusters$channel)
+  names(clusters) <- as.character(cfg$clusters$name)
+}
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(ggplot2)
+  library(ggrepel)
+  library(knitr)
+})
+needed <- c("fb_import_analysis", "fb_read_labels", "fb_astrolabe_export")
+if (!all(needed %in% getNamespaceExports("cytoElements"))) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r compute}
+# ---- Read the flowBunch of the export ----------------------------------------
+src_dir <- normalizePath(cfg$export_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+fb_name <- fb0@storage$basen
+export_files <- list.files(
+  file.path(src_dir, "fcs"), pattern = "\\.fcs$", ignore.case = TRUE,
+  full.names = TRUE
+)
+if (!length(export_files)) {
+  stop("No exported FCS file in ", file.path(src_dir, "fcs"))
+}
+
+labels <- NULL
+labels_path <- if (is_text(cfg$labels_file)) cfg$labels_file else
+  if (is_text(cfg$labels_dir)) cfg$labels_dir
+if (!is.null(labels_path)) {
+  log_msg("Reading the labels of %s", labels_path)
+  labels <- fb_read_labels(labels_path)
+}
+
+# ---- Match the cells ----------------------------------------------------------
+import_notes <- character(0)
+res <- withCallingHandlers(
+  fb_import_analysis(
+    fb0,
+    analyzed_file = cfg$analyzed_file,
+    export_files = export_files,
+    dr = dr,
+    clusters = clusters,
+    labels = labels,
+    file_no_channel = cfg$file_no_channel,
+    cell_no_channel = cfg$cell_no_channel,
+    verbose = 0
+  ),
+  warning = function(w) {
+    import_notes <<- c(import_notes, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }
+)
+for (m in import_notes) note("%s", gsub("\n", " ", m))
+counts <- res$counts
+n_exported <- sum(counts$exported)
+n_matched <- sum(counts$matched)
+log_msg(
+  "Cells matched: %d of %d exported, %d unmatched", n_matched, n_exported,
+  res$n_unmatched
+)
+```
+
+```{r save_flowbunch}
+# ---- Save the flowBunch with its cells ----------------------------------------
+fb1 <- res$fb
+fb_dir <- cfg$data_dir
+dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
+fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = TRUE)
+# absolute names, so that the new folder finds the FCS files
+fcs_paths <- fb_resolve_fcs(fb1)
+if (anyNA(fcs_paths)) {
+  # files that cannot be found keep the name they had
+  fcs_paths[is.na(fcs_paths)] <- fb1@pheno$file_name[is.na(fcs_paths)]
+}
+fb1@pheno$file_name <- fcs_paths
+fb1@storage$dirn <- fb_dir
+fb1@input$dirn <- fb_dir
+log_msg("Writing flowBunch to disk...")
+written <- with_log(fb_write(fb1, write_exprs = TRUE))
+log_msg("Saved: %s", paste(written, collapse = ", "))
+
+# ---- Tables of the import -----------------------------------------------------
+dir.create(cfg$reports_dir, recursive = TRUE, showWarnings = FALSE)
+write_table <- function(x, name) {
+  path <- file.path(cfg$reports_dir, name)
+  utils::write.csv(x, path, row.names = FALSE, fileEncoding = "UTF-8")
+  path
+}
+tables <- c(
+  write_table(counts, "matched_cells.csv"),
+  write_table(res$dictionary, "dictionary.csv")
+)
+
+cells <- fb1@exprs
+cluster_rows <- res$analysis[res$analysis$type == "cluster", ]
+pheno_row <- match(counts$file_no, fb1@pheno$file_no)
+described <- intersect(c("condition", "batch"), colnames(fb1@pheno))
+# the rows of the dictionary of a clustering, one data.frame for each annotation
+annotations_of <- function(channel) {
+  d <- res$dictionary[res$dictionary$fcs_colname == channel, ]
+  names_of <- ifelse(is.na(d$pheno_col), "label", d$pheno_col)
+  split(d, factor(names_of, unique(names_of)))
+}
+# one column per annotation, for the clusters `levels` of a channel
+label_columns <- function(channel, levels, all_names) {
+  a <- annotations_of(channel)
+  out <- lapply(all_names, function(n) {
+    d <- a[[n]]
+    if (is.null(d)) rep(NA_character_, length(levels)) else
+      d$label[match(levels, d$level)]
+  })
+  names(out) <- all_names
+  as.data.frame(out, check.names = FALSE)
+}
+cluster_counts <- NULL
+if (nrow(cluster_rows)) {
+  all_annotations <- unique(unlist(lapply(
+    cluster_rows$fcs_colname, function(ch) names(annotations_of(ch))
+  )))
+  cluster_counts <- do.call(rbind, lapply(seq_len(nrow(cluster_rows)), function(k) {
+    ch <- cluster_rows$fcs_colname[k]
+    levels <- annotations_of(ch)[[1]]$level
+    n <- table(
+      factor(cells$file_no, counts$file_no), factor(cells[[ch]], levels)
+    )
+    long <- expand.grid(f = seq_len(nrow(n)), c = seq_len(ncol(n)))
+    cbind(
+      data.frame(
+        clustering = cluster_rows$name[k], channel = ch,
+        file_no = counts$file_no[long$f], sample_id = counts$sample_id[long$f]
+      ),
+      fb1@pheno[pheno_row[long$f], described, drop = FALSE],
+      data.frame(cluster = levels[long$c]),
+      label_columns(ch, levels[long$c], all_annotations),
+      data.frame(cells = as.integer(n[cbind(long$f, long$c)]))
+    )
+  }))
+  rownames(cluster_counts) <- NULL
+  tables <- c(tables, write_table(cluster_counts, "cluster_counts.csv"))
+}
+astrolabe <- character(0)
+if (nrow(cluster_rows)) {
+  astrolabe <- fb_astrolabe_export(
+    fb1, file.path(cfg$reports_dir, "astrolabe"), cluster_rows$fcs_colname
+  )
+}
+
+# ---- Median intensity of each marker in each cluster --------------------------
+panel <- as.data.frame(fb1@panel)
+antigen <- if ("antigen" %in% colnames(panel)) as.character(panel$antigen) else
+  rep(NA_character_, nrow(panel))
+empty_name <- is.na(antigen) | !nzchar(antigen)
+antigen[empty_name] <- as.character(panel$fcs_colname)[empty_name]
+rows <- which_is_marker(antigen)
+rows <- rows[panel$fcs_colname[rows] %in% setdiff(colnames(cells), res$analysis$fcs_colname)]
+markers <- as.character(panel$fcs_colname)[rows]
+marker_names <- make.unique(antigen[rows])
+# the transformations used for the colours, when the values are not transformed
+transforms <- NULL
+if (!isTRUE(fb1@options$transformed)) {
+  transforms <- fb1@options$transforms
+  if (is.null(transforms) && "transf_method" %in% colnames(panel)) {
+    transforms <- tryCatch(
+      suppressWarnings(suppressMessages(fb_tr_update_from_panel(fb1)))@options$transforms,
+      error = function(e) NULL
+    )
+  }
+  if (is.null(transforms)) {
+    note("The values are not transformed and the flowBunch has no transformation: the colours of the heatmaps follow the linear values.")
+  }
+}
+transformed_values <- function(x, channel) {
+  f <- transforms[[channel]]
+  if (is.null(f)) x else f(x)
+}
+# the 1 % and 99 % quantiles of all the cells: 0 and 1 of the colour scale
+limits <- vapply(markers, function(m) {
+  transformed_values(
+    unname(stats::quantile(cells[[m]], c(0.01, 0.99), na.rm = TRUE)), m
+  )
+}, numeric(2))
+limits <- matrix(limits, 2, dimnames = list(NULL, markers))
+
+# ---- colours of the heatmaps (preferences of cytoflowgui) ---------------------
+color_scale <- if (is_text(cfg$mfi_color_scale)) cfg$mfi_color_scale else "Viridis"
+if (!color_scale %in% grDevices::hcl.pals()) {
+  note("The color scale '%s' is not known by this R: Viridis is used.", color_scale)
+  color_scale <- "Viridis"
+}
+# these palettes start with the dark or red end: reversed, low values are light or blue
+palette <- grDevices::hcl.colors(
+  100, color_scale,
+  rev = color_scale %in% c("RdBu", "RdYlBu", "Spectral", "YlOrRd", "Blues 3", "Heat", "Grays")
+)
+color_scaling <- if (identical(cfg$mfi_color_scaling, "c_values")) "c_values" else "1-99%"
+limit_source <- matrix("quantile", 2, length(markers), dimnames = list(NULL, markers))
+if (color_scaling == "c_values" && length(markers)) {
+  # c_min and c_max are in transformed units: they need transformed medians
+  usable <- vapply(markers, function(m) {
+    isTRUE(fb1@options$transformed) || !is.null(transforms[[m]])
+  }, logical(1))
+  if (!all(usable)) {
+    note(
+      "No transformation for %s: c_min and c_max, in transformed units, are not used; 1-99%% instead.",
+      paste(marker_names[!usable], collapse = ", ")
+    )
+  }
+  for (b in 1:2) {
+    column <- c("c_min", "c_max")[b]
+    value <- if (column %in% colnames(panel))
+      suppressWarnings(as.numeric(panel[[column]][rows])) else rep(NA_real_, length(rows))
+    given <- usable & is.finite(value)
+    limits[b, given] <- value[given]
+    limit_source[b, given] <- column
+    missing_value <- usable & !is.finite(value)
+    if (any(missing_value)) {
+      note(
+        "No %s in the panel for %s: the %s quantile is used.", column,
+        paste(marker_names[missing_value], collapse = ", "), c("1 %", "99 %")[b]
+      )
+    }
+  }
+  # one limit from the panel and the other from the cells may cross
+  crossed <- which(limits[1, ] >= limits[2, ] & colSums(limit_source != "quantile") == 1)
+  if (length(crossed)) {
+    note(
+      "The limit in the panel and the quantile cross for %s: 1-99%% is used.",
+      paste(marker_names[crossed], collapse = ", ")
+    )
+    for (j in crossed) {
+      limits[, j] <- transformed_values(
+        unname(stats::quantile(cells[[markers[j]]], c(0.01, 0.99), na.rm = TRUE)), markers[j]
+      )
+      limit_source[, j] <- "quantile"
+    }
+  }
+}
+color_limits <- NULL
+if (nrow(cluster_rows) && length(markers)) {
+  color_limits <- data.frame(
+    marker = marker_names, channel = markers,
+    first_color = unname(limits[1, ]), from = unname(limit_source[1, ]),
+    last_color = unname(limits[2, ]), to = unname(limit_source[2, ])
+  )
+  tables <- c(tables, write_table(color_limits, "mfi_color_limits.csv"))
+}
+mfi <- list()
+if (nrow(cluster_rows) && length(markers)) {
+  for (k in seq_len(nrow(cluster_rows))) {
+    ch <- cluster_rows$fcs_colname[k]
+    levels <- annotations_of(ch)[[1]]$level
+    values <- vapply(markers, function(m) {
+      as.numeric(tapply(cells[[m]], factor(cells[[ch]], levels), stats::median, na.rm = TRUE))
+    }, numeric(length(levels)))
+    values <- matrix(values, length(levels), dimnames = list(levels, markers))
+    mfi[[k]] <- list(levels = levels, values = values)
+    out <- values
+    colnames(out) <- marker_names
+    tables <- c(tables, write_table(
+      cbind(
+        data.frame(cluster = levels),
+        label_columns(ch, levels, names(annotations_of(ch))),
+        as.data.frame(out, check.names = FALSE)
+      ),
+      paste0("mfi_", safe_name(cluster_rows$name[k]), ".csv")
+    ))
+  }
+}
+```
+
+## Result
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# The files are written, so an error in a report chunk must not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+box <- function(colors, text) {
+  cat(sprintf(
+    paste0(
+      "<div style=\"background:%s;border-left:6px solid %s;",
+      "padding:8px 12px\">%s</div>\n\n"
+    ),
+    colors[1], colors[2], text
+  ))
+}
+number <- function(x) format(x, big.mark = ",", trim = TRUE)
+if (res$n_unmatched == 0) {
+  box(c("#e6f4ea", "#2e7d32"), sprintf(
+    "<b>All the %s exported cells</b> were found in the analyzed file.",
+    number(n_exported)
+  ))
+} else {
+  box(c("#fff4e5", "#b26a00"), sprintf(
+    paste0(
+      "<b>%s unmatched cell(s)</b>: of the %s exported cells, %s were found ",
+      "in the analyzed file (%.1f%%). The unmatched cells are not in the ",
+      "flowBunch."
+    ),
+    number(res$n_unmatched), number(n_exported), number(n_matched),
+    100 * n_matched / n_exported
+  ))
+}
+print_notes()
+```
+
+```{r summary}
+describe <- function(type) {
+  a <- res$analysis[res$analysis$type == type, ]
+  if (!nrow(a)) return("none")
+  paste(
+    vapply(split(a$fcs_colname, factor(a$name, unique(a$name))), paste,
+           character(1), collapse = " + ") |>
+      (\(x) paste0(names(x), " (", x, ")"))(),
+    collapse = ", "
+  )
+}
+info <- step_info(
+  cfg, "export_dir",
+  c(
+    "flowBunch name" = fb_name,
+    "Analyzed file" = cfg$analyzed_file,
+    "Exported cells" = n_exported,
+    "Matched cells" = n_matched,
+    "Unmatched cells" = res$n_unmatched,
+    "Dimension reductions" = describe("dr"),
+    "Clusterings" = describe("cluster"),
+    "Cluster labels" = if (is.null(labels_path)) "none: the numbers" else labels_path,
+    "Values" = if (isTRUE(fb1@options$transformed)) "transformed" else
+      "not transformed",
+    "MFI heatmap" = paste0(color_scale, ", ", color_scaling),
+    "Written to" = fb_file_path(fb1)
+  )
+)
+knitr::kable(info)
+```
+
+## Matched cells by file
+
+```{r matched table}
+shown <- counts
+shown$fraction <- shown$matched / shown$exported
+tab <- DT::datatable(
+  shown, rownames = FALSE, filter = "top",
+  options = list(pageLength = 20, scrollX = TRUE),
+  caption = "Exported, matched and unmatched cells of each file"
+)
+DT::formatRound(tab, "fraction", digits = 3)
+```
+
+```{r dimension reduction, results='asis'}
+dr_names <- unique(res$analysis$name[res$analysis$type == "dr"])
+if (length(dr_names)) {
+  pick <- function(wanted, from) if (is_text(wanted) && wanted %in% from) wanted else from[1]
+  nm <- pick(cfg$display_dr, dr_names)
+  axes <- res$analysis$fcs_colname[res$analysis$type == "dr" & res$analysis$name == nm]
+  shown_cluster <- if (nrow(cluster_rows)) pick(cfg$display_cluster, cluster_rows$name)
+  cat("\n## Dimension reduction\n\n")
+  # cells drawn at random when there are many
+  set.seed(1)
+  MAX_POINTS <- 30000
+  plotted <- if (nrow(cells) > MAX_POINTS) sample(nrow(cells), MAX_POINTS) else
+    seq_len(nrow(cells))
+  if (length(plotted) < nrow(cells)) {
+    cat(sprintf("%s cells drawn at random are shown.\n\n", format(length(plotted), big.mark = ",")))
+  }
+  d <- data.frame(x = cells[[axes[1]]], y = cells[[axes[2]]])
+  title <- nm
+  if (!is.null(shown_cluster)) {
+    ch <- cluster_rows$fcs_colname[cluster_rows$name == shown_cluster]
+    # the labels written on the graph are those of the first annotation
+    text <- annotations_of(ch)[[1]]
+    d$cluster <- factor(cells[[ch]], text$level)
+    title <- paste(nm, "-", shown_cluster)
+  }
+  d <- d[plotted, , drop = FALSE]
+  d <- d[is.finite(d$x) & is.finite(d$y), , drop = FALSE]
+  p <- ggplot(d, aes(x, y)) + labs(title = title, x = axes[1], y = axes[2]) +
+    theme_minimal() + coord_equal()
+  if (!is.null(shown_cluster)) {
+    centres <- stats::aggregate(cbind(x, y) ~ cluster, d, stats::median)
+    centres$label <- text$label[match(as.character(centres$cluster), text$level)]
+    # the legend keeps the numbers
+    p <- p + geom_point(aes(colour = cluster), size = 0.3) +
+      geom_label_repel(
+        data = centres, aes(label = label), size = 3.5, fontface = "bold",
+        fill = grDevices::adjustcolor("white", 0.85), max.overlaps = Inf,
+        min.segment.length = 0, seed = 1
+      ) +
+      guides(colour = guide_legend(
+        override.aes = list(size = 3), ncol = ceiling(nlevels(d$cluster) / 20)
+      ))
+  } else {
+    p <- p + geom_point(size = 0.3, colour = "#2E9ECE")
+  }
+  fig_dir <- file.path(cfg$reports_dir, "figures")
+  dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
+  stem <- safe_name(nm)
+  if (!is.null(shown_cluster)) stem <- paste0(stem, "_", safe_name(shown_cluster))
+  file <- file.path(fig_dir, paste0(stem, ".png"))
+  ggsave(file, p, width = 10, height = 7.5, dpi = 110, bg = "white")
+  cat(sprintf("![](%s)\n\n", file))
+}
+```
+
+```{r clusters, results='asis'}
+if (nrow(cluster_rows)) {
+  cat("\n## Clusterings\n\n")
+  for (k in seq_len(nrow(cluster_rows))) {
+    ch <- cluster_rows$fcs_colname[k]
+    levels <- annotations_of(ch)[[1]]$level
+    annotation_names <- names(annotations_of(ch))
+    n <- as.integer(table(factor(cells[[ch]], levels)))
+    total <- cbind(
+      data.frame(cluster = levels),
+      label_columns(ch, levels, annotation_names),
+      data.frame(cells = n, percent = round(100 * n / sum(n), 2))
+    )
+    cat(sprintf("\n### %s\n\n", cluster_rows$name[k]))
+    print(knitr::kable(total, row.names = FALSE, format.args = list(big.mark = ",")))
+    cat("\n\n")
+    if (!length(markers)) {
+      cat("No marker found in the panel: no heatmap.\n\n")
+      next
+    }
+    values <- mfi[[k]]$values
+    scaled <- vapply(seq_along(markers), function(j) {
+      v <- transformed_values(values[, j], markers[j])
+      span <- limits[2, j] - limits[1, j]
+      if (!is.finite(span) || span <= 0) return(rep(0, length(v)))
+      pmin(pmax((v - limits[1, j]) / span, 0), 1)
+    }, numeric(length(levels)))
+    scaled <- matrix(scaled, length(levels))
+    # rows: number and labels of the cluster, and its share of the cells
+    labels <- label_columns(ch, levels, annotation_names)
+    row_text <- vapply(seq_along(levels), function(i) {
+      own <- unlist(labels[i, ], use.names = FALSE)
+      own <- own[!is.na(own) & own != as.character(levels[i])]
+      sprintf(
+        "%d%s (%.1f%%)", levels[i],
+        if (length(own)) paste0(": ", paste(own, collapse = " / ")) else "",
+        100 * n[i] / sum(n)
+      )
+    }, character(1))
+    dimnames(scaled) <- list(row_text, marker_names)
+    file <- file.path(cfg$reports_dir, "figures", paste0(safe_name(cluster_rows$name[k]), "_mfi.png"))
+    dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
+    pheatmap::pheatmap(
+      scaled, cluster_rows = length(levels) > 1, cluster_cols = length(markers) > 1,
+      color = palette, breaks = seq(0, 1, length.out = 101),
+      cellwidth = 16, cellheight = 16, fontsize = 10, border_color = NA,
+      filename = file, silent = TRUE
+    )
+    cat(sprintf("![](%s)\n\n", file))
+  }
+  if (length(markers)) {
+    cat(
+      "The heatmaps show the median intensity (MFI) of each marker in each cluster.",
+      "The colour scale of a marker goes from",
+      if (color_scaling == "c_values") "its c_min (0) to its c_max (1) of the panel," else
+        "the 1 % (0) to the 99 % (1) quantile of all the cells,",
+      if (isTRUE(fb1@options$transformed) || !is.null(transforms))
+        "on the transformed scale." else "on the linear scale.",
+      "The medians of the",
+      if (isTRUE(fb1@options$transformed)) "transformed" else "not transformed",
+      "values are in *reports/mfi_<clustering>.csv*.\n\n"
+    )
+    cat("\n### Colour limits\n\n")
+    print(knitr::kable(color_limits, row.names = FALSE, digits = 3))
+    cat("\n\n")
+  }
+}
+```
+
+## Dictionary
+
+The labels of the integer channels. To name the clusters, edit
+*reports/dictionary.csv* (a copy of it) and run the import again with it as
+cluster labels file. To give a clustering another annotation, add rows with
+another name in *pheno_col*.
+
+```{r dictionary}
+DT::datatable(
+  res$dictionary, rownames = FALSE, filter = "top",
+  options = list(pageLength = 20, scrollX = TRUE),
+  caption = "pheno column or annotation, channel, code (level) and label"
+)
+```
+
+## Output
+
+```{r output, results='asis'}
+cat(paste0("- `", written, "`\n"), sep = "")
+cat(paste0("- `", c(tables, astrolabe), "`\n"), sep = "")
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```

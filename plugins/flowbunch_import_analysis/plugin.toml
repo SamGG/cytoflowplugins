@@ -1,0 +1,44 @@
+id = "flowbunch_import_analysis"
+name = "Import analysis results"
+category = "FlowBunch"
+tooltip = "Import the dimension reductions and clusterings computed by another software on exported cells: the cells are matched with those of the export step and saved in a new flowBunch with the labels of the clusters."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchImportAnalysisTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+app = "0.13.0"
+python = []
+r = ["cytoElements>=0.1.6", "ggplot2", "ggrepel", "pheatmap", "knitr", "jsonlite", "rmarkdown", "DT"]
+bioc = []
+
+# the data folder of an Export cells to FCS step: its flowBunch, and the exported files in fcs/
+[[inputs]]
+param = "export_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "Export folder"
+
+# the FCS file returned by the other software
+[[inputs]]
+param = "analyzed_file"
+kind = "fcs"
+lineage = true
+label = "Analyzed FCS file"
+
+# optional labels of the clusters: a dictionary file, or a folder of Astrolabe CSV files
+[[inputs]]
+param = "labels_file"
+kind = "table"
+lineage = true
+label = "Cluster labels file"
+
+[[inputs]]
+param = "labels_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "Astrolabe labels folder"
