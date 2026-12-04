@@ -17,9 +17,10 @@ from cytoflowgui.widgets import ColumnCombo, ColumnListEdit, split_names
 SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
 GROUPINGS = [
     ("One file with all the cells", "all"),
+    ("One file per FCS file", "file"),
+    ("One file per condition × batch", "condition_batch"),
     ("One file per batch", "batch"),
     ("One file per condition", "condition"),
-    ("One file per FCS file", "file"),
 ]
 RESERVED = ("file_no", "cell_no")
 
@@ -102,10 +103,13 @@ class FlowBunchExportFcsTool(ToolPlugin):
         self.seed = QLineEdit()
         self.seed.setPlaceholderText("optional: empty = one is drawn and written in the report")
         self.transform = QCheckBox("Transform each channel of the flowBunch (default: only compensation is applied)")
+        self.exclude_empty = QCheckBox("Exclude files with an empty value (NA) in the grouping column(s)")
+        self.exclude_empty.setToolTip("Unchecked: those files are exported in a group named NA. "
+                                      "To leave out chosen files, give them a count of 0.")
         af = self.advanced.form
         af.addRow("Condition column:", self.cond_col)
         af.addRow("Batch column:", self.batch_col)
-        af.addRow("Columns appended:", self.annotate)
+        af.addRow("Empty values:", self.exclude_empty)
         af.addRow("Seed:", self.seed)
         af.addRow("Transformation:", self.transform)
 
@@ -114,6 +118,11 @@ class FlowBunchExportFcsTool(ToolPlugin):
         f.addRow("", self.columns_note)
         f.addRow("Cell count column:", self.counts_col)
         f.addRow("Concatenation:", self.by)
+        self.excluded_note = QLabel()            # the files that the concatenation leaves out
+        self.excluded_note.setWordWrap(True)
+        self.excluded_note.setStyleSheet("color: gray")
+        f.addRow("", self.excluded_note)
+        f.addRow("Columns appended:", self.annotate)
         f.addRow(self.advanced)
 
         self._auto_annotate = ""                 # what the form wrote in 'Columns appended'
@@ -123,6 +132,10 @@ class FlowBunchExportFcsTool(ToolPlugin):
         self.flowbunch_dir.edit.textChanged.connect(lambda _: self._reload_columns())
         self.batch_col.editTextChanged.connect(lambda _: self._fill_annotate())
         self.cond_col.editTextChanged.connect(lambda _: self._fill_annotate())
+        self.by.currentIndexChanged.connect(lambda _: self._update_excluded())
+        self.exclude_empty.toggled.connect(lambda _: self._update_excluded())
+        for combo in (self.counts_col, self.batch_col, self.cond_col):
+            combo.editTextChanged.connect(lambda _: self._update_excluded())
         self._reload_columns()
 
     # ---- the columns of the pheno table
@@ -149,6 +162,30 @@ class FlowBunchExportFcsTool(ToolPlugin):
         self.propose_column(self.batch_col, "batch", "batch")      # what was chosen before in this workspace
         self.propose_column(self.cond_col, "condition", "condition")
         self._fill_annotate()
+        self._update_excluded()
+
+    def _update_excluded(self) -> None:
+        """Say how many files have an empty value in a column of the concatenation (from the xlsx), and what
+        happens to them. The checkbox is only for the concatenations that use a column."""
+        by, t = self.by.currentData(), self.table
+        columns = []
+        if by in ("condition", "condition_batch"):
+            columns.append(self.cond_col.text())
+        if by in ("batch", "condition_batch"):
+            columns.append(self.batch_col.text())
+        self.exclude_empty.setEnabled(bool(columns))
+        note = ""
+        if t is not None and columns and all(t.has_column(c) for c in columns):
+            counts = self.counts_col.text()
+            drawn = t.values(counts) if t.has_column(counts) else [1] * t.n_rows
+            texts = [t.texts(c) for c in columns]
+            n = sum(1 for i, v in enumerate(drawn)
+                    if v not in (None, "", 0) and any(col[i] in ("", "NA") for col in texts))
+            if n:
+                fate = "left out" if self.exclude_empty.isChecked() else "exported in the NA group"
+                note = (f"{n} file(s) with cells to draw have an empty value in {' or '.join(columns)}: "
+                        f"they will be {fate}.")
+        self.excluded_note.setText(note)
 
     def _fill_annotate(self) -> None:
         """Write in 'Columns appended' the condition and batch columns (those the table has, when there is one),
@@ -183,10 +220,10 @@ class FlowBunchExportFcsTool(ToolPlugin):
         if not self.counts_col.text().strip():
             return "Enter the column holding the number of cells to draw in each file."
         by = self.by.currentData()
-        if by == "batch" and not self.batch_col.text().strip():
-            return "One file per batch needs the batch column (Advanced)."
-        if by == "condition" and not self.cond_col.text().strip():
-            return "One file per condition needs the condition column (Advanced)."
+        if by in ("batch", "condition_batch") and not self.batch_col.text().strip():
+            return "This concatenation needs the batch column (Advanced)."
+        if by in ("condition", "condition_batch") and not self.cond_col.text().strip():
+            return "This concatenation needs the condition column (Advanced)."
         bad = [c for c in self.annotate.selected() if c in RESERVED]
         if bad:
             return f"{', '.join(bad)} is always appended: remove it from the columns appended."
@@ -206,6 +243,7 @@ class FlowBunchExportFcsTool(ToolPlugin):
             "annotate": self.annotate.selected(),          # what the field lists; empty: no column
             "seed": int(seed) if seed else None,
             "transform": self.transform.isChecked(),
+            "exclude_empty": self.exclude_empty.isEnabled() and self.exclude_empty.isChecked(),
         }
 
     def apply_parameters(self, p: dict) -> list[str]:
@@ -229,7 +267,9 @@ class FlowBunchExportFcsTool(ToolPlugin):
             self._annotate_custom = True         # the saved list is kept, whatever the columns chosen
         self.seed.setText("" if p.get("seed") is None else str(p["seed"]))
         self.transform.setChecked(bool(p.get("transform")))
+        self.exclude_empty.setChecked(bool(p.get("exclude_empty")))
         if any((self.annotate.text() != self._auto_annotate, p.get("seed") is not None, p.get("transform"),
+                p.get("exclude_empty"),
                 p.get("batch_col", "batch") != "batch", p.get("cond_col", "condition") != "condition")):
             self.advanced.set_open(True)
         return warns

@@ -12,14 +12,13 @@ folder of a <i>Design sampling counts</i> step (<b>From step…</b>). It must ho
 or more. A file with 0 is not read. A count larger than the number of events of the file stops the step. The list
 shows the numeric columns of <i>&lt;name&gt;-meta.xlsx</i> of the folder (without <i>PAR</i>), which may differ from the
 snapshot if the xlsx was edited in Excel; a name can be typed when the list is not available.</li>
-<li><b>Concatenation</b>: <i>One file with all the cells</i>, <i>One file per batch</i>, <i>One file per condition</i> or
-<i>One file per FCS file</i>. Whatever the you choose, a file gives the same cells.</li>
-</ul>
-<h4>Advanced</h4>
-<ul>
-<li><b>Batch column</b>, <b>Condition column</b>: the pheno columns that group the files, and that are appended
-by default. Listed like the cell count column (any column); empty: no such level. The columns chosen are
-proposed again in the next steps of the workspace, by this plugin and by the others.</li>
+<li><b>Concatenation</b>: <i>One file with all the cells</i>, <i>One file per batch</i>, <i>One file per condition</i>,
+<i>One file per condition × batch</i> (one for each combination that has cells) or <i>One file per FCS file</i>.
+Whatever you choose, a file gives the same cells. The files are named <i>&lt;name&gt;_&lt;batch&gt;.fcs</i>,
+<i>&lt;name&gt;_&lt;condition&gt;.fcs</i> or <i>&lt;name&gt;_&lt;condition&gt;_&lt;batch&gt;.fcs</i>; two groups that would
+get the same name, ignoring the case, stop the step. <b>Files with an empty value</b> (or the text <i>NA</i>) in a
+column used by the concatenation form a group named <i>NA</i>, unless you tick the exclusion (Advanced). To leave
+out particular files, give them a count of 0.</li>
 <li><b>Columns appended</b>: the pheno columns turned into channels, separated by commas. Type a name (it is
 completed as you type) or click <b>Choose…</b> to tick them in a list with a filter; the order typed is kept.
 Semicolons separate too, and so do spaces when the text has no comma and no column name holds a space. A name that
@@ -28,6 +27,16 @@ filled with the condition and batch columns and follows them until you change it
 appended</b>, in the order listed: remove the condition or the batch column to leave it out, and empty the field to
 append none (<i>file_no</i> and <i>cell_no</i> are always there). A column listed that the flowBunch does not have
 stops the step.</li>
+</ul>
+<h4>Advanced</h4>
+<ul>
+<li><b>Batch column</b>, <b>Condition column</b>: the pheno columns that group the files, and that are appended
+by default. Listed like the cell count column (any column); empty: no such level. The columns chosen are
+proposed again in the next steps of the workspace, by this plugin and by the others.</li>
+<li><b>Empty values</b>: <i>Exclude files with an empty value (NA) in the grouping column(s)</i> leaves out the files
+that have no value in the column(s) of the concatenation (only those: the condition is ignored for one file per
+batch). The report lists them. It does not apply to <i>all the cells</i> nor <i>one file per FCS file</i>. The
+columns appended never leave a file out.</li>
 <li><b>Seed</b>: the same seed gives the same cells. Empty: one is drawn, and written in the report.</li>
 <li><b>Apply the transformations</b>: writes the transformed values (as defined in the flowBunch) instead of the
 only-compensated values.</li>
@@ -38,7 +47,8 @@ only-compensated values.</li>
 <li><i>file_no</i>: the number of the file in the pheno table. It is fixed the first time cells are exported or
 loaded, and does not change when the rows are sorted.</li>
 <li><i>cell_no</i>: the row of the event in its original FCS file.</li>
-<li><i>&lt;column&gt;_no</i> for each appended pheno column, for instance <i>batch_no</i>: an integer code from 1.
+<li><i>&lt;column&gt;_no</i> for each appended pheno column, for instance <i>batch_no</i>: an integer code from 1, and
+0 for an empty value (label <i>NA</i> in the dictionary).
 A column whose name already ends in <i>_no</i> keeps its name.</li>
 </ul>
 <h4>The dictionary</h4>

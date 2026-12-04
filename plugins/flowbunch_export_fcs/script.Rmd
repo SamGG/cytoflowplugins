@@ -24,6 +24,7 @@ source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
 log_msg("Configuration loaded")
 # ---- Validate configuration ----------------------------------------------
 log_msg("Validating configuration...")
+if (is.null(cfg$exclude_empty)) cfg$exclude_empty <- FALSE     # older steps
 # no column to append comes as an empty list; NULL (older steps) means the batch and condition columns
 if (is.list(cfg$annotate) && !length(cfg$annotate)) cfg$annotate <- character(0)
 is_number <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x)
@@ -33,14 +34,15 @@ stopifnot(
   "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
   "reports_dir must be given by cytoflowgui" = is_text(cfg$reports_dir),
   "counts_col must be a non-empty string" = is_text(cfg$counts_col),
-  "by must be all, batch, condition or file" =
-    isTRUE(cfg$by %in% c("all", "batch", "condition", "file")),
+  "by must be all, batch, condition, condition_batch or file" =
+    isTRUE(cfg$by %in% c("all", "batch", "condition", "condition_batch", "file")),
   "batch_col must be empty or a string" = text_or_null(cfg$batch_col),
   "cond_col must be empty or a string" = text_or_null(cfg$cond_col),
   "annotate must be empty or column names" =
     is.null(cfg$annotate) || is.character(cfg$annotate),
   "seed must be empty or a number" = is.null(cfg$seed) || is_number(cfg$seed),
-  "transform must be TRUE or FALSE" = is_flag(cfg$transform)
+  "transform must be TRUE or FALSE" = is_flag(cfg$transform),
+  "exclude_empty must be TRUE or FALSE" = is_flag(cfg$exclude_empty)
 )
 log_msg("Configuration validated")
 ```
@@ -73,15 +75,17 @@ log_msg("Files: %d", nrow(fb0@pheno))
 
 # the batch and condition columns are needed only to group the files, or when
 # they are asked to be appended; otherwise they are used when they exist
+by_batch <- cfg$by %in% c("batch", "condition_batch")
+by_condition <- cfg$by %in% c("condition", "condition_batch")
 needed_cols <- c(
-  cfg$counts_col, if (cfg$by == "batch") cfg$batch_col,
-  if (cfg$by == "condition") cfg$cond_col, cfg$annotate
+  cfg$counts_col, if (by_batch) cfg$batch_col,
+  if (by_condition) cfg$cond_col, cfg$annotate
 )
 absent <- setdiff(needed_cols, colnames(fb0@pheno))
-if (cfg$by == "batch" && is.null(cfg$batch_col))
-  stop("One file per batch needs the batch column.")
-if (cfg$by == "condition" && is.null(cfg$cond_col))
-  stop("One file per condition needs the condition column.")
+if (by_batch && is.null(cfg$batch_col))
+  stop("This concatenation needs the batch column.")
+if (by_condition && is.null(cfg$cond_col))
+  stop("This concatenation needs the condition column.")
 if (length(absent)) {
   stop(
     "Column(s) not in the pheno table: ", paste(absent, collapse = ", "),
@@ -108,6 +112,7 @@ res <- withCallingHandlers(
     annotate = cfg$annotate,
     seed = seed,
     transform = isTRUE(cfg$transform),
+    exclude_empty = isTRUE(cfg$exclude_empty),
     astrolabe_dir = astrolabe_dir,
     name = fb_name,
     verbose = 0
@@ -119,6 +124,8 @@ res <- withCallingHandlers(
 )
 for (m in export_notes) note("%s", gsub("\n", " ", m))
 manifest <- res$manifest
+n_excluded <- sum(!is.na(manifest$excluded))
+if (n_excluded) log_msg("Files left out (empty batch or condition): %d", n_excluded)
 log_msg(
   "Cells written: %d in %d file(s)", sum(manifest$obtained), length(res$files)
 )
@@ -212,9 +219,13 @@ info <- step_info(
     "Count column" = cfg$counts_col,
     "Files in the flowBunch" = nrow(manifest),
     "Files drawn from" = sum(manifest$planned > 0),
+    "Files left out" = n_excluded,
     "Cells written" = n_written,
     "FCS files written" = length(res$files),
     "Grouping" = cfg$by,
+    "Empty values of the grouping" = if (!cfg$by %in% c("batch", "condition", "condition_batch")) {
+      "no column used"
+    } else if (cfg$exclude_empty) "files left out" else "exported as NA",
     "Channels appended" = paste(setdiff(
       colnames(flowCore::read.FCS(res$files[1], which.lines = 1)),
       fb0@panel$fcs_colname
@@ -250,6 +261,22 @@ if (nrow(files_out) > 1) {
       plot.title = element_text(hjust = 0.5, face = "bold"),
       axis.text.x = element_text(angle = 45, hjust = 1)
     )
+}
+```
+
+```{r excluded files, results='asis'}
+# files with cells planned but an empty value in a column of the concatenation
+if (n_excluded) {
+  out <- which(!is.na(manifest$excluded))
+  cat("\n## Files left out\n\n")
+  print(knitr::kable(
+    data.frame(
+      file = basename(manifest$file_name[out]), reason = manifest$excluded[out],
+      cells_planned = fb0@pheno[[cfg$counts_col]][out]
+    ),
+    row.names = FALSE, caption = "Files that were not exported"
+  ))
+  cat("\n")
 }
 ```
 
