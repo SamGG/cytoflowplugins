@@ -10,9 +10,13 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 import tomllib
 import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import vendor_python  # noqa: E402 - next to this file
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--r-packages", default="r_packages.json", help="optional: GitHub sources of R packages")
@@ -56,6 +60,15 @@ for folder in sorted(p for p in Path(a.plugins).iterdir() if p.is_dir() and not 
         if m[2] and src and vkey(m[2]) > vkey(src["version"]):
             raise SystemExit(f"{folder.name}: needs {m[1]} >= {m[2]} but {a.r_packages} publishes "
                              f"{src['version']} ({src['tag']}): release a newer tag first")
+    # Python packages carried by the plugin: a copy of a release tag, the one pinned
+    if (folder / vendor_python.PIN_FILE).is_file():
+        for name, pin in vendor_python.read_pins(folder).items():
+            if not re.fullmatch(r"v?\d+([.-]\d+)*", pin["ref"]):
+                raise SystemExit(f"{folder.name}: {name} is pinned to {pin['ref']}: pin a release tag "
+                                 "like v0.1.0 before publishing")
+        problems = vendor_python.check(folder)
+        if problems:
+            raise SystemExit(f"{folder.name}: " + "; ".join(problems) + " (run tools/vendor_python.py)")
     zpath = dist / f"{d['id']}-{d['version']}.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(folder.rglob("*")):

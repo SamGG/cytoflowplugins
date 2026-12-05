@@ -1,0 +1,151 @@
+---
+title: "Refine clusters"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "interactive_result must be given by cytoflowgui" =
+    is_text(cfg$interactive_result)
+)
+```
+
+## Processing
+
+```{r load_packages}
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(knitr)
+})
+needed <- c("fb_refine_result", "fb_add_clustering")
+if (!all(needed %in% getNamespaceExports("cytoElements"))) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package."
+  )
+}
+```
+
+```{r compute}
+# ---- The answer of the browser ------------------------------------------------
+res <- fb_refine_result(cfg$interactive_result)
+if (!identical(res$status, "applied")) stop("The browser did not apply a clustering.")
+
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+if (length(res$codes) != nrow(fb0@exprs)) {
+  stop("The browser returned ", length(res$codes), " codes for ",
+       nrow(fb0@exprs), " cells.")
+}
+
+# the name of the new clustering: given, or "<source> refined"; a name already
+# used gets a number
+analysis <- fb0@procs$analysis
+base_name <- if (is_text(cfg$clustering_name)) cfg$clustering_name else
+  paste(res$source, "refined")
+new_name <- base_name
+k <- 1
+while (new_name %in% analysis$name) {
+  k <- k + 1
+  new_name <- paste(base_name, k)
+}
+if (new_name != base_name) {
+  note("The name '%s' is already used: the clustering is named '%s'.",
+       base_name, new_name)
+}
+fb1 <- fb_add_clustering(fb0, res$codes, new_name, labels = res$labels)
+channel <- tail(fb1@procs$analysis$fcs_colname, 1)
+```
+
+```{r save_flowbunch}
+# ---- Save the flowBunch with its cells ----------------------------------------
+fb_dir <- cfg$data_dir
+dir.create(fb_dir, recursive = TRUE, showWarnings = FALSE)
+fb_dir <- normalizePath(fb_dir, winslash = "/", mustWork = TRUE)
+# absolute names, so that the new folder finds the FCS files
+fcs_paths <- fb_resolve_fcs(fb1)
+fcs_paths[is.na(fcs_paths)] <- fb1@pheno$file_name[is.na(fcs_paths)]
+fb1@pheno$file_name <- fcs_paths
+fb1@storage$dirn <- fb_dir
+fb1@input$dirn <- fb_dir
+log_msg("Writing flowBunch to disk...")
+written <- with_log(fb_write(fb1, write_exprs = TRUE))
+log_msg("Saved: %s", paste(written, collapse = ", "))
+
+# the files written for the browser are not needed any more
+unlink(file.path(cfg$step_dir, "refine"), recursive = TRUE)
+report_only_from_here()
+```
+
+## Results
+
+```{r notes, results = "asis"}
+print_notes()
+```
+
+```{r summary}
+source_channel <- analysis$fcs_colname[analysis$name == res$source][1]
+before <- if (!is.na(source_channel)) fb0@exprs[[source_channel]] else NULL
+if (!is.null(before)) before[!is.finite(before)] <- 0
+changed <- if (is.null(before)) NA else sum(before != res$codes)
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch" = fb1@storage$basen,
+    "Cells" = format(length(res$codes), big.mark = ","),
+    "Started from" = res$source,
+    "New clustering" = sprintf("%s (channel %s)", new_name, channel),
+    "Clusters" = sum(unique(res$codes) > 0),
+    "Cells that changed cluster" = format(changed, big.mark = ","),
+    "Unassigned cells" = format(sum(res$codes == 0), big.mark = ",")
+  )
+)
+kable(info, col.names = c("", ""))
+```
+
+### Edits
+
+```{r history, results = "asis"}
+if (length(res$history)) {
+  cat(paste0("1. ", res$history, collapse = "\n"), "\n")
+} else {
+  cat("No edit: the clustering is a copy of", res$source, "\n")
+}
+```
+
+### Clusters
+
+```{r clusters}
+lab <- fb1@label[fb1@label$fcs_colname == channel, ]
+counts <- table(factor(res$codes, levels = lab$level))
+tab <- data.frame(
+  cluster = lab$level, label = lab$label,
+  cells = as.integer(counts),
+  percent = round(100 * as.integer(counts) / length(res$codes), 2)
+)
+DT::datatable(tab, rownames = FALSE, options = list(pageLength = 25))
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```

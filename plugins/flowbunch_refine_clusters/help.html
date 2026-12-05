@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Refine clusters</title></head>
+<body>
+<h1>Refine clusters</h1>
+
+<p>Browse the clusters of a flowBunch in a window of linked views, then save the clustering as a new one in a
+copy of the flowBunch.</p>
+
+<h2>Input</h2>
+<p>The data folder of a step whose flowBunch holds its cells and at least one clustering: an
+<i>Import analysis results</i> step, or a previous <i>Refine clusters</i> step.</p>
+
+<h2>Parameters</h2>
+<ul>
+  <li><b>New clustering</b>: the name of the clustering to save. Empty: the name of the clustering you
+  started from, followed by "refined". A name already used gets a number.</li>
+</ul>
+
+<h2>The browser</h2>
+<p>The step first writes the cells for the browser (transformed values of the markers, clusterings,
+dimension reductions), then opens its window:</p>
+<ul>
+  <li>a grid of views: median heatmap of the clusters, cluster sizes, 2D plots of two markers or of a
+  dimension reduction (coloured by cluster or by density); other views come in later versions;</li>
+  <li>click a cluster in any view to select it everywhere, Ctrl+click to add or remove one; in a 2D plot,
+  drag to move, use the wheel to zoom, double-click to see everything;</li>
+  <li>every view can be moved or detached by its title bar; View &gt; Reset layout puts them back;</li>
+  <li>the control panel (clustering, markers shown by the heatmap, Apply, Cancel) can be docked on the left
+  or the right.</li>
+</ul>
+<p><b>Apply</b> closes the browser and the step saves the clustering shown. <b>Cancel</b>, or closing the
+window, ends the step as cancelled: nothing is written.</p>
+
+<h2>Outputs</h2>
+<ul>
+  <li><code>data/</code>: a copy of the flowBunch with its cells and the new clustering (a channel of the
+  cells, described in the analyses, with the labels of its clusters);</li>
+  <li>the report: what changed, the edits, the clusters and their sizes.</li>
+</ul>
+</body>
+</html>

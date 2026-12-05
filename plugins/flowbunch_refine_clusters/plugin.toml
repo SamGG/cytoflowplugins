@@ -1,0 +1,30 @@
+id = "flowbunch_refine_clusters"
+name = "Refine clusters"
+category = "FlowBunch"
+tooltip = "Browse the clusters of a flowBunch that holds its cells (median heatmap, sizes, 2D plots) in a window of linked views, then save the clustering as a new one in a copy of the flowBunch."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchRefineClustersTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+app = "0.13.0"
+python = ["numpy", "pyqtgraph"]
+r = ["cytoElements>=0.1.6", "knitr", "jsonlite", "rmarkdown", "DT"]
+bioc = []
+
+# prepare.R writes the cells for the editor in <step>/refine; launch.py opens cluster_refine (the copy in
+# this folder, see python_packages.json) on them; script.Rmd saves the clustering it returns
+[interactive]
+prepare = "prepare.R"
+python = "launch.py"
+
+# input: the data folder of a step whose flowBunch holds its cells and clusterings, for instance an
+# Import analysis results step (or a previous Refine clusters step)
+[[inputs]]
+param = "flowbunch_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "flowBunch folder"
