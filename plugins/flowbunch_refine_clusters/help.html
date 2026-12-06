@@ -21,16 +21,43 @@ copy of the flowBunch.</p>
 <p>The step first writes the cells for the browser (transformed values of the markers, clusterings,
 dimension reductions), then opens its window:</p>
 <ul>
-  <li>a grid of views: median heatmap of the clusters, cluster sizes, 2D plots of two markers or of a
-  dimension reduction (coloured by cluster or by density); other views come in later versions;</li>
-  <li>click a cluster in any view to select it everywhere, Ctrl+click to add or remove one; in a 2D plot,
-  drag to move, use the wheel to zoom, double-click to see everything;</li>
-  <li>every view can be moved or detached by its title bar; View &gt; Reset layout puts them back;</li>
-  <li>the control panel (clustering, markers shown by the heatmap, Apply, Cancel) can be docked on the left
-  or the right.</li>
+  <li>a grid of views: median heatmap of the clusters, cluster sizes, comparison of the selected clusters,
+  PCA, confusion matrix, 2D plots of two markers or of a dimension reduction (coloured by cluster or by
+  density); the spanning tree and the parallel coordinates come in a later version;</li>
+  <li>click a cluster in any view to select it everywhere, Ctrl+click to add or remove one; the Gate button
+  of a 2D plot or of the PCA selects cells with a polygon; the last gate can be changed: drag one of its
+  vertices, or Shift+drag inside it to move it all; in a 2D plot, drag to move, use the wheel to zoom,
+  double-click to see everything;</li>
+  <li>the 2D plot right of the PCA shows, by default, the marker most correlated with PC1 against the one most
+  correlated with PC2;</li>
+  <li>every view can be moved or detached by its title bar; View &gt; Reset layout puts them back; F11 shows the
+  window on the whole screen (F11 again to come back); View &gt; Show tooltips turns the tooltips off or on;</li>
+  <li>the control panel (clustering, edits, spread, selection, markers, Apply, Cancel) can be docked on the
+  left or the right; Copy and Paste under the markers copy their names (separated by tabs) or use the names
+  of the clipboard.</li>
 </ul>
-<p><b>Apply</b> closes the browser and the step saves the clustering shown. <b>Cancel</b>, or closing the
-window, ends the step as cancelled: nothing is written.</p>
+
+<h2>Editing</h2>
+<p>The clustering chosen in the control panel is copied, and the edits change the copy only:</p>
+<ul>
+  <li><b>Merge</b> (Ctrl+M): the selected clusters become one, with the smallest number (its colour and its
+  label);</li>
+  <li><b>New cluster</b> (Ctrl+N): the selected cells, or the cells of the selected clusters, go into one new
+  cluster, numbered after every cluster so far;</li>
+  <li><b>Unassign</b> (Del): the selected cells, or the cells of the selected clusters, belong to no
+  cluster;</li>
+  <li><b>Undo</b> (Ctrl+Z): the last 20 edits can be undone. Choosing another clustering drops the edits,
+  after a confirmation.</li>
+</ul>
+<p>The <b>confusion matrix</b> compares the clustering being edited (rows) with another one (columns,
+by default the one copied): matching clusters are on the diagonal. Click a square to select the cells the two
+clusters share.</p>
+<p>The edits are saved as they are made, in the hidden folder of the workspace. If the browser is closed
+without Apply, the next step on the same flowBunch offers to resume them. They are removed once a step has
+saved the new flowBunch.</p>
+
+<p><b>Apply</b> closes the browser and the step saves the clustering being edited. <b>Cancel</b>, or closing
+the window, ends the step as cancelled: nothing is written in the step.</p>
 
 <h2>Outputs</h2>
 <ul>
@@ -38,5 +65,7 @@ window, ends the step as cancelled: nothing is written.</p>
   cells, described in the analyses, with the labels of its clusters);</li>
   <li>the report: what changed, the edits, the clusters and their sizes.</li>
 </ul>
+<p>A later <i>Refine clusters</i> step on this output sees the new clustering like any other one: refinements
+can be chained.</p>
 </body>
 </html>

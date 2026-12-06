@@ -3,19 +3,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QDockWidget, QMainWindow
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QWidget
 
-from ..io import write_result
-from ..model.session import Session
+from ..io import remove_autosave, write_autosave, write_result
+from ..model.session import CLUSTERING, Session
 from .common import Hub, coming, palette
+from .compare import CompareHeatmap
+from .confusion import ConfusionView
 from .control import LEFT, RIGHT, ControlPanel
 from .heatmap import MedianHeatmap
+from .pca import PcaView
 from .plot2d import Plot2D
 from .sizes import Sizes
 
 CONTROL_WIDTH = 260
+AUTOSAVE_DELAY = 1000              # ms after the last edit
 
 
 class RefineWindow(QMainWindow):
@@ -23,7 +27,7 @@ class RefineWindow(QMainWindow):
     path, the result is written there before `finished` is emitted."""
     finished = Signal(dict)
 
-    def __init__(self, session: Session, result_path=None):
+    def __init__(self, session: Session, result_path=None, autosave=None):
         super().__init__()
         self.s = session
         self.result_path = Path(result_path) if result_path else None
@@ -50,14 +54,18 @@ class RefineWindow(QMainWindow):
         self.plots: list[Plot2D] = []
         self.heatmap = MedianHeatmap(session, self.hub)
         self.sizes = Sizes(session, self.hub, self.lut)
+        self.compare = CompareHeatmap(session, self.hub)
+        self.pca = PcaView(session, self.hub, self.lut)
+        self.confusion = ConfusionView(session, self.hub)
         views = [
             [("Minimum spanning tree", coming("Minimum spanning tree")), ("Median heatmap", self.heatmap),
              ("2D plot 1", plot(marker(0), marker(1))), ("2D plot 2", plot(*dr))],
             [("Parallel coordinates", coming("Parallel coordinates and violins")),
-             ("Differential medians", coming("Differential medians of the selected clusters")),
+             ("Comparison of the selected clusters", self.compare),
              ("2D plot 3", plot(*dr, "density")), ("2D plot 4", plot(marker(2), marker(3)))],
-            [("Cluster sizes", self.sizes), ("Confusion matrix", coming("Confusion matrix")),
-             ("PCA", coming("PCA of the selected clusters")), ("2D plot 5", plot(marker(4), marker(5)))]]
+            [("Cluster sizes", self.sizes), ("Confusion matrix", self.confusion),
+             ("PCA", self.pca), ("2D plot 5", plot(marker(4), marker(5)))]]
+        self.plots[4].follow_pca(self.pca)       # the plot right of the PCA
         self.grid = [[self._dock(title, widget) for title, widget in row] for row in views]
         self.addDockWidget(RIGHT, self.grid[0][0])
         for c in range(1, 4):
@@ -69,10 +77,34 @@ class RefineWindow(QMainWindow):
         self.control = ControlPanel(session, self.hub)
         self.control_dock = self._dock("Controls", self.control)
         self.control_dock.setMinimumWidth(CONTROL_WIDTH - 40)
-        self.addDockWidget(LEFT, self.control_dock)
+        self.addDockWidget(RIGHT, self.control_dock, Qt.Orientation.Horizontal)   # a full-height column
         self.control.dock_side.connect(self.dock_control)
         self.control.apply.connect(lambda: self.finish("applied"))
         self.control.cancel.connect(lambda: self.finish("cancelled"))
+
+        edit = self.menuBar().addMenu("&Edit")
+        self.edit_actions = {}
+        for key, text, shortcut, fn in (
+                ("undo", "&Undo", QKeySequence.StandardKey.Undo, self.control.undo),
+                ("merge", "&Merge the selected clusters", "Ctrl+M", self.control.merge),
+                ("new", "&New cluster from the selection", "Ctrl+N", self.control.new_cluster),
+                ("unassign", "Un&assign the selection", QKeySequence.StandardKey.Delete, self.control.unassign)):
+            a = QAction(text, self)
+            a.setShortcut(QKeySequence(shortcut))
+            a.triggered.connect(fn)
+            edit.addAction(a)
+            self.edit_actions[key] = a
+            if key == "undo":
+                edit.addSeparator()
+        self.hub.changed.connect(self._edit_state)
+        self._edit_state()
+
+        # autosave of the working copy: after each edit, once things are quiet
+        self.autosave_dir = Path(autosave) if autosave else None
+        self._autosaved = False
+        self.autosave_timer = QTimer(self, singleShot=True, interval=AUTOSAVE_DELAY)
+        self.autosave_timer.timeout.connect(self.save_autosave)
+        self.hub.changed.connect(lambda what: what == CLUSTERING and self.autosave_dir and self.autosave_timer.start())
 
         menu = self.menuBar().addMenu("&View")
         menu.addAction("Controls on the &left", lambda: self.dock_control(LEFT))
@@ -81,9 +113,48 @@ class RefineWindow(QMainWindow):
         reset = QAction("Reset &layout", self)
         reset.triggered.connect(self.reset_layout)
         menu.addAction(reset)
+        menu.addSeparator()
+        self.full_screen = QAction("&Full screen", self, checkable=True)
+        self.full_screen.setShortcut(QKeySequence("F11"))
+        self.full_screen.setToolTip("The window takes the whole screen, without its menu (F11 again: back)")
+        self.full_screen.toggled.connect(self.set_full_screen)
+        menu.addAction(self.full_screen)
+        self.addAction(self.full_screen)        # F11 works while the menu is hidden
+        self._was_maximized = False
+        self.show_tips = QAction("Show &tooltips", self, checkable=True)
+        self.show_tips.setChecked(True)
+        self.show_tips.setToolTip("Show the tooltips of the views and of the control panel")
+        self.show_tips.toggled.connect(self.set_tooltips)
+        menu.addAction(self.show_tips)
+        self._tips_filter = None
         self._initial_state = None
         self.statusBar().showMessage(
             f"{inp.n:,} cells, {len(names)} markers, {len(session.present)} clusters")
+
+    def _edit_state(self, *args) -> None:
+        s = self.s
+        self.edit_actions["undo"].setEnabled(s.can_undo())
+        self.edit_actions["merge"].setEnabled(s.can_merge())
+        self.edit_actions["new"].setEnabled(s.can_change_cells())
+        self.edit_actions["unassign"].setEnabled(s.can_change_cells())
+        last = s.undo_stack[-1].text if s.undo_stack else ""
+        self.edit_actions["undo"].setText(f"&Undo {last}" if last else "&Undo")
+
+    def save_autosave(self) -> None:
+        """Write the working copy when it has edits; remove what this window wrote when they are all undone or
+        another clustering is copied. An autosave found at the start is kept until an edit replaces it."""
+        self.autosave_timer.stop()
+        if not self.autosave_dir:
+            return
+        try:
+            if self.s.edited:
+                write_autosave(self.autosave_dir, **self.s.autosave_args())
+                self._autosaved = True
+            elif self._autosaved:
+                remove_autosave(self.autosave_dir)
+                self._autosaved = False
+        except OSError as e:
+            self.statusBar().showMessage(f"Autosave failed: {e}", 10_000)
 
     def _dock(self, title: str, widget) -> QDockWidget:
         d = QDockWidget(title, self)
@@ -125,6 +196,30 @@ class RefineWindow(QMainWindow):
             d.show()
             self.resizeDocks([d], [CONTROL_WIDTH], Qt.Orientation.Horizontal)
 
+    def set_full_screen(self, on: bool) -> None:
+        """Through the action self.full_screen (F11)."""
+        if on:
+            self._was_maximized = self.isMaximized()
+            self.menuBar().hide()
+            self.showFullScreen()
+        else:
+            self.menuBar().show()
+            if self._was_maximized:
+                self.showMaximized()
+            else:
+                self.showNormal()
+
+    def set_tooltips(self, on: bool) -> None:
+        """Without tooltips, an event filter drops them for the widgets of this window (detached views
+        included)."""
+        app = QApplication.instance()
+        if on and self._tips_filter is not None:
+            app.removeEventFilter(self._tips_filter)
+            self._tips_filter = None
+        elif not on and self._tips_filter is None:
+            self._tips_filter = NoTips(self)
+            app.installEventFilter(self._tips_filter)
+
     def reset_layout(self) -> None:
         for d in self.findChildren(QDockWidget):
             d.setFloating(False)
@@ -135,8 +230,12 @@ class RefineWindow(QMainWindow):
     def finish(self, status: str) -> None:
         if self.result is not None:
             return
+        if self.autosave_timer.isActive():
+            self.save_autosave()
         if status == "applied":
             args = self.s.result()
+            if self.autosave_dir:          # the caller removes it once the result is used
+                args["settings"]["autosave"] = self.autosave_dir.as_posix()
             self.result = {"status": status, **args}
             if self.result_path:
                 write_result(self.result_path, status, **args)
@@ -150,4 +249,22 @@ class RefineWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         if self.result is None:
             self.finish("cancelled")
+        self.set_tooltips(True)
         super().closeEvent(event)
+
+
+class NoTips(QObject):
+    """Drops the tooltip events of the widgets that belong to a window (its detached docks too)."""
+
+    def __init__(self, window: QMainWindow):
+        super().__init__(window)
+        self.window = window
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.Type.ToolTip and isinstance(obj, QWidget):
+            w = obj
+            while w is not None:
+                if w is self.window:
+                    return True
+                w = w.parentWidget()
+        return False

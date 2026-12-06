@@ -93,8 +93,18 @@ log_msg("Writing flowBunch to disk...")
 written <- with_log(fb_write(fb1, write_exprs = TRUE))
 log_msg("Saved: %s", paste(written, collapse = ", "))
 
-# the files written for the browser are not needed any more
+# the files written for the browser are not needed any more, nor the autosave
+# of the edits (launch.py puts it in the drafts folder of the workspace)
 unlink(file.path(cfg$step_dir, "refine"), recursive = TRUE)
+autosave <- res$settings$autosave
+if (is_text(autosave) && is_text(cfg$workspace_dir) &&
+    basename(autosave) == "refine_autosave" &&
+    startsWith(
+      normalizePath(autosave, winslash = "/", mustWork = FALSE),
+      paste0(normalizePath(cfg$workspace_dir, winslash = "/"), "/.cytoflow/drafts/")
+    )) {
+  unlink(autosave, recursive = TRUE)
+}
 report_only_from_here()
 ```
 

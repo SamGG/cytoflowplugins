@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QComboBox, QLabel
 
 from ..io import MAX_CODE
 
@@ -36,6 +36,19 @@ def palette(n: int = MAX_CODE + 1) -> np.ndarray:
     return lut
 
 
+def diverging(n: int = 256) -> np.ndarray:
+    """Blue - white - red lookup table (n x 4), for values centred on 0."""
+    t = np.linspace(-1, 1, n)[:, None]
+    blue, white, red = np.array([33, 102, 172.]), np.array([247, 247, 247.]), np.array([178, 24, 43.])
+    rgb = np.where(t < 0, white + (blue - white) * -t, white + (red - white) * t)
+    return np.hstack([rgb, np.full((n, 1), 255.)]).round().astype(np.uint8)
+
+
+def cluster_name(session, code: int, width: int = 14) -> str:
+    label = session.label(code)
+    return f"{code} {label[:width]}" if label else str(code)
+
+
 def plot_widget() -> pg.PlotWidget:
     """A white plot with black axes, without the pyqtgraph menu and buttons."""
     pw = pg.PlotWidget(background="w")
@@ -48,9 +61,19 @@ def plot_widget() -> pg.PlotWidget:
     return pw
 
 
+def small_combo(items=(), chars: int = 3) -> QComboBox:
+    """A combo box whose long items never widen its dock (the list still shows them in full)."""
+    cb = QComboBox()
+    cb.addItems(list(items))
+    cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    cb.setMinimumContentsLength(chars)
+    return cb
+
+
 def coming(what: str) -> QLabel:
     label = QLabel(f"{what}\n(not available yet)")
     label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    label.setWordWrap(True)
     label.setEnabled(False)
     return label
 

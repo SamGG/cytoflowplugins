@@ -7,7 +7,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from ..model.session import Session
-from .common import Hub, ctrl, plot_widget, tick_step
+from .common import Hub, cluster_name, ctrl, plot_widget, tick_step
 
 ROW_PIXELS, COLUMN_PIXELS = 14, 42       # room for one label
 
@@ -58,8 +58,7 @@ class MedianHeatmap(QWidget):
             [[(i + 0.5, s.inputs.names[j]) for i, j in enumerate(cols)][::step]])
 
     def row_name(self, code: int) -> str:
-        label = self.s.label(code)
-        return f"{code} {label[:14]}" if label else str(code)
+        return cluster_name(self.s, code)
 
     def select_row(self, r: int, add: bool = False) -> None:
         rows = self.s.present

@@ -57,18 +57,29 @@ class Stats:
 
     def quantiles(self, qs) -> np.ndarray:
         """(len(qs), rows, n_markers) on the marker scale, interpolated within a level; NaN for empty codes."""
-        cum = np.cumsum(self.H, axis=2, dtype=np.int32)           # markers, rows, levels
-        tot = cum[:, :, -1].astype(np.float64)
-        width = ((self.hi - self.lo) / self.nb)[:, None]
-        out = np.empty((len(qs), self.rows, self.H.shape[0]))
-        for k, q in enumerate(qs):
-            target = q * tot
-            i = np.minimum((cum < target[..., None]).sum(axis=2), self.nb - 1)
-            prev = np.where(i > 0, np.take_along_axis(cum, np.maximum(i - 1, 0)[..., None], 2)[..., 0], 0)
-            cnt = np.take_along_axis(self.H, i[..., None], 2)[..., 0]
-            with np.errstate(invalid="ignore", divide="ignore"):
-                frac = np.clip((target - prev) / cnt, 0, 1)
-            v = self.lo[:, None] + (i + np.nan_to_num(frac)) * width
-            v[tot == 0] = np.nan
-            out[k] = v.T
-        return out
+        return quantiles_of(self.H, self.lo, self.hi, qs)
+
+    def overall(self, qs) -> np.ndarray:
+        """(len(qs), n_markers): quantiles of all the cells, whatever their code."""
+        return quantiles_of(self.H.sum(axis=1, keepdims=True), self.lo, self.hi, qs)[:, 0]
+
+
+def quantiles_of(H: np.ndarray, lo: np.ndarray, hi: np.ndarray, qs) -> np.ndarray:
+    """Quantiles of histograms H[marker, row, level] over levels spread evenly from lo to hi (per marker):
+    (len(qs), rows, n_markers), interpolated within a level; NaN for an empty row."""
+    p, rows, nb = H.shape
+    cum = np.cumsum(H, axis=2, dtype=np.int32)          # counts of cells: int32 is enough
+    tot = cum[:, :, -1].astype(np.float64)
+    width = ((hi - lo) / nb)[:, None]
+    out = np.empty((len(qs), rows, p))
+    for k, q in enumerate(qs):
+        target = q * tot
+        i = np.minimum((cum < target[..., None]).sum(axis=2), nb - 1)
+        prev = np.where(i > 0, np.take_along_axis(cum, np.maximum(i - 1, 0)[..., None], 2)[..., 0], 0)
+        cnt = np.take_along_axis(H, i[..., None], 2)[..., 0]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            frac = np.clip((target - prev) / cnt, 0, 1)
+        v = lo[:, None] + (i + np.nan_to_num(frac)) * width
+        v[tot == 0] = np.nan
+        out[k] = v.T
+    return out

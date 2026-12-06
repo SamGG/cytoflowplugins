@@ -1,8 +1,10 @@
 """Input folder and result files of cluster_refine. The formats are described in FORMAT.md."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +15,7 @@ META = "meta.json"
 INTENSITIES = "intensities.f32"
 MAX_CODE = 32767          # codes are int16; 0 = unassigned
 STATUSES = ("applied", "cancelled")
+AUTOSAVE, AUTOSAVE_CODES = "autosave.json", "autosave.i16"
 
 
 class InputError(ValueError):
@@ -256,6 +259,57 @@ def write_result(path, status: str, *, codes=None, source: str = "", labels=None
                    history=[str(h) for h in history], settings=dict(settings or {}))
     _atomic_json(path, doc)
     return path
+
+
+def digest(codes: np.ndarray) -> str:
+    """Fingerprint of a clustering, to recognise the one an autosave started from."""
+    return hashlib.sha1(np.ascontiguousarray(codes, dtype="<i2").tobytes()).hexdigest()
+
+
+# ---- autosave -------------------------------------------------------------------------------------------
+
+def write_autosave(folder, codes, *, source: str, source_digest: str, markers, labels=None, history=(),
+                   next_code: int = 1) -> Path:
+    """Save the working copy in a folder: codes first, then the JSON file, both atomically."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    codes = _codes(codes, len(codes), "autosave")
+    _atomic_array(folder / AUTOSAVE_CODES, codes)
+    _atomic_json(folder / AUTOSAVE, {
+        "format": FORMAT, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "n_cells": len(codes), "codes_file": AUTOSAVE_CODES, "source": str(source),
+        "source_digest": str(source_digest), "markers": [str(m) for m in markers],
+        "labels": {str(k): str(v) for k, v in (labels or {}).items()}, "history": [str(h) for h in history],
+        "next_code": int(next_code)})
+    return folder
+
+
+def read_autosave(folder) -> dict | None:
+    """The autosave of a folder, with its codes; None when there is none or it cannot be read."""
+    path = Path(folder) / AUTOSAVE
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc.get("format") != FORMAT:
+            return None
+        n = int(doc["n_cells"])
+        doc["codes"] = _read(_file(path.parent, doc["codes_file"], "autosave"), "<i2", n,
+                             "autosave").astype(np.int16, copy=False)
+        doc["labels"] = {int(k): str(v) for k, v in dict(doc.get("labels", {})).items()}
+        doc["history"] = [str(h) for h in doc.get("history", [])]
+        doc["next_code"] = int(doc.get("next_code", 1))
+        return doc
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def remove_autosave(folder) -> None:
+    for name in (AUTOSAVE, AUTOSAVE_CODES):
+        try:
+            (Path(folder) / name).unlink()
+        except FileNotFoundError:
+            pass
 
 
 def read_result(path) -> dict:

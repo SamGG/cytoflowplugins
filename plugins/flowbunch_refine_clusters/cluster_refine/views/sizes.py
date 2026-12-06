@@ -1,4 +1,5 @@
-"""Number of cells of every cluster (log scale), in the order of the heatmap."""
+"""Number of cells of every cluster (log scale), in the order of the heatmap. In cell mode, the part of each bar
+in colour is the fraction of the cluster that is selected."""
 from __future__ import annotations
 
 import numpy as np
@@ -19,10 +20,12 @@ class Sizes(QWidget):
         self.pw = plot_widget()
         self.pw.setLabel("left", "cells (log10)")
         self.pw.setLabel("bottom", "cluster")
-        self.pw.setToolTip("Click a bar: select the cluster (Ctrl: add or remove)")
+        self.pw.setToolTip("Click a bar: select the cluster (Ctrl: add or remove). With cells selected, the "
+                           "coloured part of a bar is the fraction of the cluster selected")
         self.vb = self.pw.getViewBox()
         self.vb.setMouseEnabled(False, False)
-        self.bars = None
+        self.bars = self.part = None
+        self.fraction = None
         lay.addWidget(self.pw)
         self.timer = QTimer(self, singleShot=True, interval=0)
         self.timer.timeout.connect(self.refresh)
@@ -34,14 +37,29 @@ class Sizes(QWidget):
     def refresh(self) -> None:
         s = self.s
         rows = s.present
-        if self.bars is not None:
-            self.pw.removeItem(self.bars)
+        for item in (self.bars, self.part):
+            if item is not None:
+                self.pw.removeItem(item)
+        self.part = None
+        x = np.arange(len(rows))
+        height = np.log10(np.maximum(s.counts[rows], 1))
         colours = self.lut[rows].copy()
-        if s.clusters:
-            colours[~np.isin(rows, list(s.clusters))] = DIM
-        self.bars = pg.BarGraphItem(x=np.arange(len(rows)), height=np.log10(np.maximum(s.counts[rows], 1)),
-                                    width=0.8, brushes=[pg.mkBrush(*c) for c in colours], pen=None)
+        if s.mode == "cells":
+            # the whole bar in grey, the selected fraction of the cluster filled with its colour
+            self.fraction = s.selected_counts()[rows] / np.maximum(s.counts[rows], 1)
+            self.bars = pg.BarGraphItem(x=x, height=height, width=0.8, brush=pg.mkBrush(*DIM), pen=None)
+            keep = self.fraction > 0
+            self.part = pg.BarGraphItem(x=x[keep], height=height[keep] * self.fraction[keep], width=0.8,
+                                        brushes=[pg.mkBrush(*c) for c in colours[keep]], pen=None)
+        else:
+            self.fraction = None
+            if s.clusters:
+                colours[~np.isin(rows, list(s.clusters))] = DIM
+            self.bars = pg.BarGraphItem(x=x, height=height, width=0.8,
+                                        brushes=[pg.mkBrush(*c) for c in colours], pen=None)
         self.pw.addItem(self.bars)
+        if self.part is not None:
+            self.pw.addItem(self.part)
         self.ticks()
         self.vb.setRange(xRange=(-0.6, len(rows) - 0.4), yRange=(0, np.log10(max(s.counts.max(), 10)) * 1.05),
                          padding=0)
