@@ -104,6 +104,7 @@ class Session:
         q_lo, q_hi = SPREADS[self.spread_name]
         q = self.stats.quantiles([0.5, q_lo, q_hi])
         self.median = q[0]                                      # rows = codes, columns = markers
+        self.q_low, self.q_high = q[1], q[2]                    # quantiles of the spread
         self.spread_raw = q[2] - q[1]
         self.spread = spread(q[1], q[2], self.floor)
         self.present = np.flatnonzero(self.counts[1:] > 0) + 1  # codes with cells, unassigned excluded

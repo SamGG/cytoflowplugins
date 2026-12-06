@@ -9,14 +9,16 @@ from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QWidget
 
 from ..io import remove_autosave, write_autosave, write_result
 from ..model.session import CLUSTERING, Session
-from .common import Hub, coming, palette
+from .common import Hub, palette
 from .compare import CompareHeatmap
 from .confusion import ConfusionView
 from .control import LEFT, RIGHT, ControlPanel
 from .heatmap import MedianHeatmap
+from .parallel import ParallelView
 from .pca import PcaView
 from .plot2d import Plot2D
 from .sizes import Sizes
+from .tree import TreeView
 
 CONTROL_WIDTH = 260
 AUTOSAVE_DELAY = 1000              # ms after the last edit
@@ -57,10 +59,12 @@ class RefineWindow(QMainWindow):
         self.compare = CompareHeatmap(session, self.hub)
         self.pca = PcaView(session, self.hub, self.lut)
         self.confusion = ConfusionView(session, self.hub)
+        self.tree = TreeView(session, self.hub, self.lut)
+        self.parallel = ParallelView(session, self.hub, self.lut)
         views = [
-            [("Minimum spanning tree", coming("Minimum spanning tree")), ("Median heatmap", self.heatmap),
+            [("Minimum spanning tree", self.tree), ("Median heatmap", self.heatmap),
              ("2D plot 1", plot(marker(0), marker(1))), ("2D plot 2", plot(*dr))],
-            [("Parallel coordinates", coming("Parallel coordinates and violins")),
+            [("Parallel coordinates", self.parallel),
              ("Comparison of the selected clusters", self.compare),
              ("2D plot 3", plot(*dr, "density")), ("2D plot 4", plot(marker(2), marker(3)))],
             [("Cluster sizes", self.sizes), ("Confusion matrix", self.confusion),
