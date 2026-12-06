@@ -102,6 +102,16 @@
       "notes": ""
     },
     {
+      "id": "flowbunch_split",
+      "name": "Split cells into FCS files",
+      "version": "0.1.0",
+      "api_version": 3,
+      "min_app": "0.13.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_split-0.1.0.zip",
+      "sha256": "a4fcae4a1fd09a54670ec061dba80147f19e48fecc9cbe1b2c18d1f567e2c7fe",
+      "notes": ""
+    },
+    {
       "id": "flowbunch_transform",
       "name": "Adjust transformations",
       "version": "0.2.0",
@@ -135,8 +145,8 @@
   "r_packages": {
     "cytoElements": {
       "github": "SamGG/cytoElements",
-      "tag": "v0.1.6",
-      "version": "0.1.6"
+      "tag": "v0.1.7",
+      "version": "0.1.7"
     }
   }
 }
