@@ -1,0 +1,33 @@
+id = "flowbunch_split"
+name = "Split cells into FCS files"
+category = "FlowBunch"
+tooltip = "Split the cells of a flowBunch, or of one FCS file that holds a file number, into FCS files: one per file, one per cluster or group of clusters (all files together), or one per file and cluster. Clusters can be merged into named groups."
+version = "0.1.0"
+api_version = 3
+entry = "gui.py:FlowBunchSplitTool"
+rmd = "script.Rmd"
+help = "help.html"
+
+[requires]
+# 0.13.0: widgets.ColumnCombo and the columns remembered in the workspace
+app = "0.13.0"
+python = []
+r = ["cytoElements>=0.1.7", "knitr", "jsonlite", "rmarkdown", "DT", "writexl"]
+bioc = []
+
+# the folder of a flowBunch that holds its clusterings, for instance the data folder of an Import analysis
+# results step
+[[inputs]]
+param = "flowbunch_dir"
+kind = "any"
+folder = true
+lineage = true
+label = "flowBunch folder"
+
+# optional: one FCS file holding the cells (a file number and a clustering channel); without it, the cells
+# held by the flowBunch are split
+[[inputs]]
+param = "fcs_file"
+kind = "fcs"
+lineage = true
+label = "Cells in one FCS file"

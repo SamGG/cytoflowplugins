@@ -1,0 +1,211 @@
+---
+title: "Split cells into FCS files"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+text_or_null <- function(x) is.null(x) || is_text(x)
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "reports_dir must be given by cytoflowgui" = is_text(cfg$reports_dir),
+  "by must be file, cluster or file_cluster" =
+    isTRUE(cfg$by %in% c("file", "cluster", "file_cluster")),
+  "name_by must be name, id or id_name" =
+    isTRUE(cfg$name_by %in% c("name", "id", "id_name")),
+  "file_channel must be a non-empty string" = is_text(cfg$file_channel),
+  "fcs_file must be empty or a string" = text_or_null(cfg$fcs_file),
+  "cluster_channel must be empty or a string" = text_or_null(cfg$cluster_channel),
+  "annotation must be empty or a string" = text_or_null(cfg$annotation),
+  "remaining must be empty or a string" = text_or_null(cfg$remaining),
+  "file_name_col must be empty or a string" = text_or_null(cfg$file_name_col),
+  "keep_analysis must be TRUE or FALSE" = is_flag(cfg$keep_analysis)
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(knitr)
+})
+if (!"fb_split_fcs" %in% getNamespaceExports("cytoElements")) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r compute}
+# ---- Read the flowBunch ----------------------------------------------------
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+if (is.null(cfg$fcs_file)) {
+  log_msg("Cells held by the flowBunch")
+} else {
+  log_msg("Cells of %s", basename(cfg$fcs_file))
+}
+
+# ---- Split ----------------------------------------------------------------
+# the groups come as a data.frame (jsonlite), or as an empty list
+# no channel selected means all of them
+fcs_colnames <- as_chr(cfg$fcs_colnames)
+if (!length(fcs_colnames)) fcs_colnames <- NULL
+fcs_dir <- file.path(cfg$data_dir, "fcs")
+split_notes <- character(0)
+res <- withCallingHandlers(
+  fb_split_fcs(
+    fb0,
+    outdir = fcs_dir,
+    by = cfg$by,
+    fcs_file = cfg$fcs_file,
+    file_channel = cfg$file_channel,
+    cluster_channel = cfg$cluster_channel,
+    annotation = cfg$annotation,
+    name_by = cfg$name_by,
+    groups = cfg$groups,
+    remaining = cfg$remaining,
+    file_name_col = cfg$file_name_col,
+    fcs_colnames = fcs_colnames,
+    keep_analysis = isTRUE(cfg$keep_analysis),
+    verbose = 0
+  ),
+  warning = function(w) {
+    split_notes <<- c(split_notes, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }
+)
+for (m in split_notes) note("%s", gsub("\n", " ", m))
+manifest <- res$manifest
+n_cells <- sum(manifest$cells)
+log_msg("Cells written: %d in %d file(s)", n_cells, length(res$files))
+```
+
+```{r save_tables}
+# ---- Tables: one workbook, one sheet per table -------------------------------
+dir.create(cfg$reports_dir, recursive = TRUE, showWarnings = FALSE)
+sheets <- list(files = manifest)
+if (!is.null(res$groups)) sheets$groups <- res$groups
+sheets$counts <- res$counts
+tables <- file.path(cfg$reports_dir, "split_report.xlsx")
+writexl::write_xlsx(sheets, tables)
+log_msg("Wrote %s", basename(tables))
+```
+
+## Result
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# The files are written, so an error in a report chunk must not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+cat(sprintf(
+  paste0(
+    "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+    "padding:8px 12px\"><b>%s cells</b> were written to %d FCS file(s).",
+    "</div>\n\n"
+  ),
+  format(n_cells, big.mark = ","), length(res$files)
+))
+```
+
+```{r notes, results='asis'}
+print_notes()
+```
+
+```{r summary}
+info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb0@storage$basen,
+    "Cells from" = if (is.null(cfg$fcs_file)) "the flowBunch" else
+      cfg$fcs_file,
+    "Split" = cfg$by,
+    "File channel" = cfg$file_channel,
+    "Clustering channel" = if (is.null(cfg$cluster_channel)) "-" else
+      cfg$cluster_channel,
+    "Annotation" = if (is.null(cfg$annotation)) "-" else cfg$annotation,
+    "Groups" = if (is.null(res$groups)) "-" else
+      paste(res$groups$group, collapse = ", "),
+    "Cells written" = n_cells,
+    "FCS files written" = length(res$files),
+    "Channels" = paste(
+      colnames(flowCore::read.FCS(
+        res$files[1], which.lines = 1, transformation = FALSE
+      )),
+      collapse = ", "
+    ),
+    "FCS files" = fcs_dir
+  )
+)
+knitr::kable(info)
+```
+
+## Files written
+
+```{r files table}
+DT::datatable(
+  manifest, rownames = FALSE, filter = "top",
+  options = list(pageLength = 15, scrollX = TRUE),
+  caption = "One row per FCS file written"
+)
+```
+
+```{r groups table, results='asis'}
+if (!is.null(res$groups)) {
+  cat("\n## Groups\n\n")
+  print(knitr::kable(
+    res$groups[, c("group", "clusters", "cells")], row.names = FALSE,
+    format.args = list(big.mark = ","),
+    caption = "Clusters of each group, and their cells"
+  ))
+  cat("\n")
+}
+```
+
+## Cells by file and group
+
+```{r counts table}
+DT::datatable(
+  res$counts, rownames = FALSE, filter = "top",
+  options = list(pageLength = 15, scrollX = TRUE),
+  caption = "Cells in each file (and group), zeros included"
+)
+```
+
+## Output
+
+```{r output, results='asis'}
+cat(paste0("- `", res$files, "`\n"), sep = "")
+cat(paste0("- `", tables, "`\n"), sep = "")
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```

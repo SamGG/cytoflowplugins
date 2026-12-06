@@ -1,0 +1,55 @@
+<h3>Split cells into FCS files</h3>
+<p>Splits the cells of a <b>flowBunch</b> into FCS files: one file per FCS file, one per cluster (all the files
+together), or one per file and cluster. Clusters can be merged into groups. The values are written as they are
+stored: nothing is compensated or transformed again. The step that produced the flowBunch is never modified.</p>
+<h4>Input</h4>
+<ul>
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the <i>data/</i>
+folder of an <i>Import analysis results</i> step (<b>From step…</b>). It must hold one flowBunch. The channels, the
+clusterings and the names of the clusters are listed from the sheets <i>panel</i>, <i>analysis</i> and
+<i>dictionary</i> of <i>&lt;name&gt;-meta.xlsx</i>; a flowBunch saved by an older version has no such sheets until it
+is saved again by a step: the clustering channel is then typed, and the clusters are named by their number.</li>
+<li><b>Cells in one FCS file</b> (optional): an FCS file holding the cells, with a channel that gives the number
+of the file and a clustering channel, for instance the file returned by another software. Empty: the cells held by
+the flowBunch are split (it must have been saved with its cells, as <i>Import analysis results</i> does).</li>
+<li><b>File channel</b>: the channel that holds the number of the file, <i>file_no</i> of the pheno table (the
+default). A cell of a file that the pheno table does not have stops the step.</li>
+<li><b>File name column</b>: the pheno column that names the files written. Empty: the name of the FCS file
+without its extension.</li>
+</ul>
+<h4>Split</h4>
+<ul>
+<li><b>One file per FCS file</b>: <i>&lt;file&gt;.fcs</i>.</li>
+<li><b>One file per cluster or group</b>: all the files together, <i>&lt;name&gt;_&lt;cluster or group&gt;.fcs</i>.</li>
+<li><b>One file per FCS file and cluster or group</b>: <i>&lt;file&gt;_&lt;cluster or group&gt;.fcs</i>. A
+combination without cell gives no file.</li>
+</ul>
+<p>Characters other than letters, digits, ".", "_" and "-" become "_". Two files that would get the same name,
+ignoring the case, stop the step before anything is written.</p>
+<h4>Clusters</h4>
+<ul>
+<li><b>Clustering channel</b>: the channel that holds the cluster number of each cell. The clusterings of the
+flowBunch are listed; the channels of the FCS file too, when there is one. An empty value is the cluster 0, named
+<i>NA</i>.</li>
+<li><b>Annotation</b>: the names given to the clusters. A clustering can have several (a cell type and a lineage,
+for instance): choose one. The list is enabled when there are several; with one, it is used.</li>
+<li><b>Name of a cluster</b>: how a cluster alone appears in a file name: its name, its number, or both. Two
+clusters with the same name are refused; name them by number and name, or merge them in a group.</li>
+</ul>
+<h4>Groups of clusters</h4>
+<p>A group merges clusters in the same file, named with its <b>suffix</b> (required). <b>Add</b> a group, give it
+a suffix (double-click it to edit) and choose its <b>Clusters…</b>: those in another group cannot be ticked. Any
+number of groups. The clusters that are in no group make one file, with the suffix given below the list (<i>other</i>
+by default); untick the box to leave their cells out. When the clustering channel or the annotation changes, the
+groups are kept when the annotation changes (only the names shown change), and forgotten when the clustering channel changes, since the numbers mean something else.</p>
+<h4>Channels to keep</h4>
+<p>Select the channels to write (none selected = all of them); <b>Copy</b> and <b>Paste</b> work as in the other
+tools. <i>file_no</i>, <i>cell_no</i> and, when the cells are split by cluster, the clustering channel are always
+written. <b>Keep the channels of the analysis</b> keeps the coordinates of the dimension reductions and the
+clusterings; unticked, they are left out. A channel with an empty value (NA) cannot be written to an FCS file: the
+step stops and names it, leave it out of the channels. An empty cluster value is written as 0.</p>
+<h4>Output</h4>
+<p>The step folder holds <i>data/fcs/</i> with the FCS files, and <i>reports/split_report.xlsx</i> with the sheets
+<i>files</i> (one row per file written: file, group, clusters, cells), <i>groups</i> (the groups and their cells,
+when the cells are split by cluster) and <i>counts</i> (the cells in each file and group, zeros included). Nothing
+is left on disk when the step stops on an error.</p>
