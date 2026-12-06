@@ -1,6 +1,6 @@
 """Spread of the clusters and comparison of the selected clusters.
 
-Spread: the distance between two quantiles of a cluster, q25-q75 (the IQR, default) or q10-q90. It is raised to
+Spread: the distance between two quantiles of a cluster, q25-q75 (the IQR, default), q10-q90 or q05-q95. It is raised to
 at least `floor` (0.5 by default, on the transformed scale) before any use, so that a marker that is zero in most
 cells cannot make the ratios explode.
 
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-SPREADS = {"q25-q75": (0.25, 0.75), "q10-q90": (0.10, 0.90)}
+SPREADS = {"q25-q75": (0.25, 0.75), "q10-q90": (0.10, 0.90), "q05-q95": (0.05, 0.95)}
 DEFAULT_SPREAD, DEFAULT_FLOOR = "q25-q75", 0.5
 
 

@@ -80,6 +80,7 @@ class PcaView(CellPlot):
         self.add_options()
         self.vectors: list[tuple[str, float, float]] = []      # marker, tip x, tip y
         self.vector_items: list = []
+        self.drawn_vectors: list[tuple[str, float, float]] = []   # what vector_items show
         self.vb.sigRangeChanged.connect(lambda *a: self.orient_vectors())
         self.vb.sigResized.connect(lambda *a: self.orient_vectors())
         self.timer = QTimer(self, singleShot=True, interval=30)    # after the other views are repainted
@@ -193,10 +194,12 @@ class PcaView(CellPlot):
         for item in self.vector_items:
             self.vb.removeItem(item)
         self.vector_items = []
+        self.drawn_vectors = []
         if not self.show_vectors.isChecked():
             return
+        self.drawn_vectors = list(self.vectors)   # self.vectors may change before the next drawing
         pen = pg.mkPen(VECTOR_COLOUR, width=1.5)
-        for name, x, y in self.vectors:
+        for name, x, y in self.drawn_vectors:
             line = pg.PlotCurveItem([0, x], [0, y], pen=pen)
             head = pg.ArrowItem(pos=(x, y), headLen=9, tipAngle=35, brush=VECTOR_COLOUR, pen=None)
             text = pg.TextItem(name, color=VECTOR_COLOUR, fill=pg.mkBrush(255, 255, 255, 200))
@@ -213,7 +216,7 @@ class PcaView(CellPlot):
         if not self.vector_items:
             return
         origin = self.vb.mapViewToScene(QPointF(0, 0))
-        for i, (name, x, y) in enumerate(self.vectors):
+        for i, (name, x, y) in enumerate(self.drawn_vectors):
             tip = self.vb.mapViewToScene(QPointF(x, y))
             dx, dy = tip.x() - origin.x(), tip.y() - origin.y()       # scene: y goes down
             norm = math.hypot(dx, dy) or 1.0

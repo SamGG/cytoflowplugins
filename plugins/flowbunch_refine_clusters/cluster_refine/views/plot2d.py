@@ -33,6 +33,20 @@ DRAW_PEN = pg.mkPen((200, 0, 0), width=1.5, style=Qt.PenStyle.DashLine)
 CLOSE_PIXELS = 8                 # a click this close to the first vertex closes the polygon
 
 
+def box_sum(a: np.ndarray, width: int) -> np.ndarray:
+    """Sum of every width x width square centred on each pixel (cut at the borders)."""
+    h, w = a.shape
+    r0, r1 = width // 2, width - width // 2
+    c = np.zeros((h + 1, w + 1), np.float64)
+    c[1:, 1:] = a.cumsum(0).cumsum(1)
+    y0 = np.clip(np.arange(h) - r0, 0, h)
+    y1 = np.clip(np.arange(h) + r1, 0, h)
+    x0 = np.clip(np.arange(w) - r0, 0, w)
+    x1 = np.clip(np.arange(w) + r1, 0, w)
+    out = c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
+    return out.astype(np.float32)
+
+
 class CellPlot(QWidget):
     """Subclasses fill self.bar (a row of controls above the plot), end it with add_options() (the Gate button
     and the menu of the plot, self.menu, where they may add items) and call set_points(cells, px, py): the cells
@@ -60,6 +74,7 @@ class CellPlot(QWidget):
         self.menu = QMenu(self)
         self.enlarge = self.menu.addAction("Enlarge dots")
         self.enlarge.setCheckable(True)
+        self.enlarge.setChecked(True)
         self.enlarge.setToolTip("Draw every cell 3 times bigger")
         self.enlarge.toggled.connect(lambda *a: self.redraw_timer.start())
 
@@ -87,6 +102,7 @@ class CellPlot(QWidget):
         self._pan = self.vb.mouseDragEvent     # drags edit the gate when they start on it, else pan
         self.vb.mouseDragEvent = self._drag
         self.threshold = 0.0                                     # density gate, fraction of the colour scale
+        self.density_width = 1                                   # pixels: density counted in squares this wide
 
         self.cells = np.empty(0, np.int32)
         self.px = self.py = np.empty(0, np.float32)
@@ -159,7 +175,10 @@ class CellPlot(QWidget):
         rgba[:] = BACKGROUND
         top = None
         if self.colour() == "density":
-            v = np.log1p(np.bincount(self.pix, minlength=w * h).astype(np.float32))
+            counts = np.bincount(self.pix, minlength=w * h).astype(np.float32)
+            if self.density_width > 1:
+                counts = box_sum(counts.reshape(h, w), self.density_width).ravel()
+            v = np.log1p(counts)
             v /= max(float(v.max()), 1.0)
             self.density = v
             if big:
@@ -418,6 +437,10 @@ class Plot2D(CellPlot):
             a.toggled.connect(lambda on: on and self.redraw_timer.start())
             self.colour_actions[name] = a
         self.colour_actions[colour if colour in COLOURS else COLOURS[0]].setChecked(True)
+        swap = QAction("Swap the axes", self)
+        swap.setToolTip("X becomes Y and Y becomes X")
+        swap.triggered.connect(self.swap_axes)
+        self.menu.insertAction(sep, swap)
         self.menu.addSeparator()
         self.add_density_threshold()
         self.add_options()
@@ -449,6 +472,48 @@ class Plot2D(CellPlot):
         action = QWidgetAction(self.menu)
         action.setDefaultWidget(box)
         self.menu.addAction(action)
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(8, 2, 8, 2)
+        row.addWidget(QLabel("Density width"))
+        self.width_box = QSpinBox()
+        self.width_box.setRange(1, 25)
+        self.width_box.setSuffix(" px")
+        self.width_box.setToolTip("With the colour 'density': the cells are counted in squares this wide around "
+                                  "each pixel (1: the pixel alone); a wider square gives a smoother density")
+        self.width_box.valueChanged.connect(self.set_density_width)
+        row.addWidget(self.width_box)
+        action = QWidgetAction(self.menu)
+        action.setDefaultWidget(box)
+        self.menu.addAction(action)
+
+    def set_density_width(self, pixels: int) -> None:
+        self.density_width = int(pixels)
+        if self.width_box.value() != pixels:
+            self.width_box.setValue(pixels)
+        self.redraw_timer.start()
+
+    def swap_axes(self) -> None:
+        """X becomes Y and Y becomes X."""
+        x, y = self.cx.currentText(), self.cy.currentText()
+        for cb, value in ((self.cx, y), (self.cy, x)):
+            cb.blockSignals(True)
+            cb.setCurrentText(value)
+            cb.blockSignals(False)
+        self.set_axes()
+
+    def set_axis_names(self, names: list[str]) -> None:
+        """Order of the names in the two axis lists (the axes shown stay)."""
+        names = [n for n in names if n in self.sources]
+        for cb in (self.cx, self.cy):
+            current = cb.currentText()
+            if [cb.itemText(i) for i in range(cb.count())] == names:
+                continue
+            cb.blockSignals(True)
+            cb.clear()
+            cb.addItems(names)
+            cb.setCurrentText(current)
+            cb.blockSignals(False)
 
     def set_threshold(self, percent: int) -> None:
         self.threshold = percent / 100

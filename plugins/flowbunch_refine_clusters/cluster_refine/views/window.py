@@ -8,7 +8,9 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QWidget
 
 from ..io import remove_autosave, write_autosave, write_result
-from ..model.session import CLUSTERING, Session
+from ..model.colours import distinct
+from ..model.session import CLUSTERING, MARKERS, Session
+from ..model.tree import mst
 from .common import Hub, palette
 from .compare import CompareHeatmap
 from .confusion import ConfusionView
@@ -24,6 +26,30 @@ CONTROL_WIDTH = 260
 AUTOSAVE_DELAY = 1000              # ms after the last edit
 
 
+def kind(name: str) -> str | None:
+    n = name.lower().replace("-", "").replace("_", "").replace(" ", "")
+    return "umap" if "umap" in n else "tsne" if "tsne" in n else None
+
+
+def embedding_places(embeddings, two: tuple[str, str]):
+    """Axes of the 2D plots 1 and 2 (row 1, columns 3 and 4) and of the density plot: a UMAP in plot 1 and a
+    tSNE in plot 2 when there are some (their names say so); the other places take another embedding, or two
+    markers (plot 1 first). The density plot shows the UMAP, else the tSNE, else the first embedding."""
+    umap = next((e for e in embeddings if kind(e.name) == "umap"), None)
+    tsne = next((e for e in embeddings if kind(e.name) == "tsne"), None)
+    others = [e for e in embeddings if e is not umap and e is not tsne]
+    axes = lambda e: tuple(e.axes)                                     # noqa: E731
+    if umap is not None:
+        first = axes(umap)
+        second = axes(tsne) if tsne is not None else axes(others[0]) if others else two
+    elif tsne is not None:
+        first, second = (axes(others[0]) if others else two), axes(tsne)
+    else:
+        first, second = two, (axes(others[0]) if others else two)
+    main = umap or tsne or (others[0] if others else None)
+    return first, second, (axes(main) if main is not None else two)
+
+
 class RefineWindow(QMainWindow):
     """Closes with a result: 'applied' (Apply) or 'cancelled' (Cancel, or the window closed). With a result
     path, the result is written there before `finished` is emitted."""
@@ -37,16 +63,21 @@ class RefineWindow(QMainWindow):
         self.hub = Hub()
         session.subscribe(self.hub.changed.emit)
         self.lut = palette()
+        self.colour_of: dict[int, int] = {}       # code -> candidate colour given by recolour()
+        self._coloured_for = None
+        self.recolour()
+        self.hub.changed.connect(self._colours_follow)
         inp = session.inputs
         self.setWindowTitle("Refine clusters" + (f" - {inp.title}" if inp.title else ""))
         self.setDockNestingEnabled(True)
 
         names = inp.names
-        emb = [a for e in inp.embeddings for a in e.axes]
-        dr = (emb[0], emb[1]) if emb else (names[0], names[min(1, len(names) - 1)])
 
         def marker(i):
             return names[min(i, len(names) - 1)]
+
+        # embeddings: a UMAP in row 1, column 3 and a tSNE in column 4; another embedding or two markers otherwise
+        first, second, dr = embedding_places(inp.embeddings, (marker(0), marker(1)))
 
         def plot(x, y, colour="cluster"):
             p = Plot2D(session, self.hub, self.lut, x, y, colour)
@@ -63,7 +94,7 @@ class RefineWindow(QMainWindow):
         self.parallel = ParallelView(session, self.hub, self.lut)
         views = [
             [("Minimum spanning tree", self.tree), ("Median heatmap", self.heatmap),
-             ("2D plot 1", plot(marker(0), marker(1))), ("2D plot 2", plot(*dr))],
+             ("2D plot 1", plot(*first)), ("2D plot 2", plot(*second))],
             [("Parallel coordinates", self.parallel),
              ("Comparison of the selected clusters", self.compare),
              ("2D plot 3", plot(*dr, "density")), ("2D plot 4", plot(marker(2), marker(3)))],
@@ -126,11 +157,21 @@ class RefineWindow(QMainWindow):
         self.addAction(self.full_screen)        # F11 works while the menu is hidden
         self._was_maximized = False
         self.show_tips = QAction("Show &tooltips", self, checkable=True)
-        self.show_tips.setChecked(True)
         self.show_tips.setToolTip("Show the tooltips of the views and of the control panel")
         self.show_tips.toggled.connect(self.set_tooltips)
         menu.addAction(self.show_tips)
         self._tips_filter = None
+        self.set_tooltips(False)                 # off at the start
+        menu.addSeparator()
+        self.used_first = QAction("Axis lists: markers in use first", self, checkable=True)
+        self.used_first.setChecked(True)
+        self.used_first.setToolTip("The axis lists of the 2D plots: the markers in use, the other markers, then "
+                                   "the axes of the embeddings (off: embeddings first, then the markers)")
+        self.used_first.toggled.connect(lambda *a: self.axis_lists())
+        menu.addAction(self.used_first)
+        menu.addAction("&Recolour the clusters", lambda: self.recolour(full=True))
+        self.hub.changed.connect(lambda what: what == MARKERS and self.axis_lists())
+        self.axis_lists()
         self._initial_state = None
         self.statusBar().showMessage(
             f"{inp.n:,} cells, {len(names)} markers, {len(session.present)} clusters")
@@ -143,6 +184,51 @@ class RefineWindow(QMainWindow):
         self.edit_actions["unassign"].setEnabled(s.can_change_cells())
         last = s.undo_stack[-1].text if s.undo_stack else ""
         self.edit_actions["undo"].setText(f"&Undo {last}" if last else "&Undo")
+
+    # ---- colours: neighbours along the spanning tree differ
+    def recolour(self, full: bool = True) -> None:
+        """Give the clusters colours that differ along the minimum spanning tree of their medians. full: all of
+        them anew; otherwise only the clusters without a colour yet (new ones), the others keep theirs."""
+        s = self.s
+        codes = s.present
+        if full or self._coloured_for != s.clustering.name:
+            self.colour_of = {}
+            self._coloured_for = s.clustering.name
+        if not len(codes):
+            return
+        cols = s.markers_on or list(range(len(s.inputs.markers)))
+        points = s.median[codes][:, cols] / s.iqr_marker[cols]
+        edges = mst(points)
+        n = max(len(codes) + 8, 16)
+        candidates = palette(n + 1)[1:]
+        fixed = {i: self.colour_of[int(c)] for i, c in enumerate(codes)
+                 if int(c) in self.colour_of and self.colour_of[int(c)] < n}
+        pick = distinct(edges, len(codes), candidates, fixed)
+        for i, c in enumerate(codes):
+            self.colour_of[int(c)] = int(pick[i])
+            self.lut[int(c)] = candidates[pick[i]]
+        if full:                               # redraw what shows the colours (built after the first call)
+            for w in (getattr(self, "tree", None), getattr(self, "sizes", None), getattr(self, "parallel", None)):
+                if w is not None:
+                    w.timer.start()
+            for p in getattr(self, "plots", []) + ([self.pca] if hasattr(self, "pca") else []):
+                p.redraw_timer.start()
+
+    def _colours_follow(self, what: str) -> None:
+        if what == CLUSTERING:
+            self.recolour(full=self._coloured_for != self.s.clustering.name)
+
+    def axis_lists(self) -> None:
+        """Order of the axis lists of the 2D plots."""
+        s, inp = self.s, self.s.inputs
+        emb = [a for e in inp.embeddings for a in e.axes]
+        if self.used_first.isChecked():
+            names = ([inp.names[j] for j in s.markers_on]
+                     + [inp.names[j] for j in s.marker_order if j not in s.markers_on] + emb)
+        else:
+            names = emb + list(inp.names)
+        for p in self.plots:
+            p.set_axis_names(names)
 
     def save_autosave(self) -> None:
         """Write the working copy when it has edits; remove what this window wrote when they are all undone or

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -117,14 +117,19 @@ class ControlPanel(QWidget):
         box.setToolTip("Markers of the heatmaps, the comparison and the PCA (unless it has its own)")
         bl = QVBoxLayout(box)
         self.markers = QListWidget()
-        for name in session.inputs.names:
-            item = QListWidgetItem(name)
+        self.markers.setToolTip("Check the markers in use; drag a marker to change the order of the markers in "
+                                "the views")
+        self.markers.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        for j in session.marker_order:
+            item = QListWidgetItem(session.inputs.names[j])
+            item.setData(Qt.ItemDataRole.UserRole, j)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked)
+            item.setCheckState(Qt.CheckState.Checked if j in session.markers_on else Qt.CheckState.Unchecked)
             self.markers.addItem(item)
         self.markers_timer = QTimer(self, singleShot=True, interval=150)
         self.markers_timer.timeout.connect(self._markers_chosen)
         self.markers.itemChanged.connect(lambda item: self.markers_timer.start())
+        self.markers.model().rowsMoved.connect(lambda *a: self.markers_timer.start())
         bl.addWidget(self.markers, 1)
         row = QGridLayout()
         for i, (text, tip, fn) in enumerate((
@@ -197,11 +202,34 @@ class ControlPanel(QWidget):
         self.markers_note.setText(text)
         self.markers_note.setVisible(bool(text))
 
+    def marker_of(self, row: int) -> int:
+        return int(self.markers.item(row).data(Qt.ItemDataRole.UserRole))
+
     def _markers_chosen(self) -> None:
-        on = [i for i in range(self.markers.count())
+        order = [self.marker_of(i) for i in range(self.markers.count())]
+        on = [self.marker_of(i) for i in range(self.markers.count())
               if self.markers.item(i).checkState() == Qt.CheckState.Checked]
+        if order != self.s.marker_order:
+            self.s.marker_order = order        # one notification for both
         if on != self.s.markers_on:
             self.s.set_markers(on)
+
+    def _show_markers(self) -> None:
+        """The list in the order of the session, its markers in use checked."""
+        s = self.s
+        self.markers.blockSignals(True)
+        if [self.marker_of(i) for i in range(self.markers.count())] != s.marker_order:
+            states = {self.marker_of(i): self.markers.item(i).flags() for i in range(self.markers.count())}
+            self.markers.clear()
+            for j in s.marker_order:
+                item = QListWidgetItem(s.inputs.names[j])
+                item.setData(Qt.ItemDataRole.UserRole, j)
+                item.setFlags(states[j])
+                self.markers.addItem(item)
+        for i in range(self.markers.count()):
+            self.markers.item(i).setCheckState(
+                Qt.CheckState.Checked if self.marker_of(i) in s.markers_on else Qt.CheckState.Unchecked)
+        self.markers.blockSignals(False)
 
     def _spread_chosen(self) -> None:
         self.s.set_spread(self.spread.currentText(), round(self.floor.value(), 2))
@@ -270,8 +298,4 @@ class ControlPanel(QWidget):
         if what == CLUSTERING and self.clustering.currentText() != self.s.clustering.name:
             self.clustering.setCurrentText(self.s.clustering.name)
         if what == MARKERS:
-            self.markers.blockSignals(True)
-            for i in range(self.markers.count()):
-                self.markers.item(i).setCheckState(
-                    Qt.CheckState.Checked if i in self.s.markers_on else Qt.CheckState.Unchecked)
-            self.markers.blockSignals(False)
+            self._show_markers()

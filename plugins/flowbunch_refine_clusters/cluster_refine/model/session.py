@@ -5,7 +5,7 @@ The clustering chosen is copied; edits (merge, new cluster, unassign) change the
 undone (the cells it changed and their previous codes are kept, for the last UNDO_LIMIT edits).
 
 No Qt here: views subscribe with a callback that receives what changed ("clustering", "selection",
-"markers", "spread"). An edit sends "clustering" then "selection"."""
+"markers", "spread", "rows"). An edit sends "clustering" then "selection"."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -15,9 +15,12 @@ import numpy as np
 
 from ..io import MAX_CODE, Inputs, digest
 from .compare import DEFAULT_FLOOR, DEFAULT_SPREAD, SPREADS, Comparison, compare, iqr_marker, spread
+from .orders import hclust_order, tree_order
 from .stats import Stats, bin_markers
+from .tree import mst
 
-CLUSTERING, SELECTION, MARKERS, SPREAD = "clustering", "selection", "markers", "spread"
+CLUSTERING, SELECTION, MARKERS, SPREAD, ROWS = "clustering", "selection", "markers", "spread", "rows"
+ROW_ORDERS = ("number", "tree", "hierarchical")              # order of the clusters in the heatmap and sizes
 COMBINE = ("replace", "add", "remove", "intersect")       # how a gate changes the selection
 UNDO_LIMIT = 20
 LISTED = 6                                                 # clusters named in the text of an edit
@@ -47,7 +50,10 @@ class Session:
         self.order = rng.permutation(inputs.n).astype(np.int32)   # drawing order shared by the 2D views
         self.rank = np.empty(inputs.n, np.int32)                  # position of each cell in that order
         self.rank[self.order] = np.arange(inputs.n, dtype=np.int32)
-        self.markers_on = list(range(len(inputs.markers)))
+        self.marker_order = list(range(len(inputs.markers)))     # order of the markers in the views
+        self.markers_on = list(self.marker_order)
+        self.row_order = "tree"
+        self._rows_key, self._rows = None, None
         self.clusters: set[int] = set()
         self.cell_mask: np.ndarray | None = None    # cell mode: the selected cells; None in cluster mode
         self.combine = "replace"
@@ -247,11 +253,59 @@ class Session:
 
     # ---- markers shared by the views
     def set_markers(self, idx) -> None:
-        idx = sorted({int(i) for i in idx})
+        """The markers in use, in the order of marker_order."""
+        idx = {int(i) for i in idx}
         if any(i < 0 or i >= len(self.inputs.markers) for i in idx):
             raise IndexError("marker index out of range")
-        self.markers_on = idx
+        self.markers_on = [j for j in self.marker_order if j in idx]
         self._notify(MARKERS)
+
+    def set_marker_order(self, order) -> None:
+        """Order of all the markers in the views (a permutation of their indices)."""
+        order = [int(j) for j in order]
+        if sorted(order) != list(range(len(self.inputs.markers))):
+            raise ValueError("the order must hold every marker once")
+        if order == self.marker_order:
+            return
+        self.marker_order = order
+        self.set_markers(self.markers_on)
+
+    def move_marker(self, j: int, position: int) -> None:
+        """Move the marker j (in use) to this position among the markers in use (the others keep their order)."""
+        on = [k for k in self.markers_on if k != j]
+        order = [k for k in self.marker_order if k != j]
+        if position >= len(on):
+            at = order.index(on[-1]) + 1 if on else len(order)
+        else:
+            at = order.index(on[max(position, 0)])
+        order.insert(at, j)
+        self.set_marker_order(order)
+
+    # ---- order of the clusters in the heatmap and the sizes
+    def set_row_order(self, how: str) -> None:
+        if how not in ROW_ORDERS:
+            raise ValueError(f"row order must be one of {', '.join(ROW_ORDERS)}")
+        if how != self.row_order:
+            self.row_order = how
+            self._rows_key = None
+            self._notify(ROWS)
+
+    def rows(self) -> np.ndarray:
+        """The clusters with cells in the order chosen: by number, along the spanning tree, or by a hierarchical
+        clustering (average linkage) of their medians on the markers in use, each divided by IQR_marker."""
+        key = (self.row_order, self.codes_version, tuple(self.markers_on), self.spread_name, self.floor)
+        if key != self._rows_key:
+            codes, cols = self.present, self.markers_on
+            if self.row_order == "number" or len(codes) < 3 or not cols:
+                self._rows = codes
+            else:
+                points = self.median[codes][:, cols] / self.iqr_marker[cols]
+                if self.row_order == "tree":
+                    self._rows = codes[tree_order(mst(points), len(codes), points)]
+                else:
+                    self._rows = codes[hclust_order(points)]
+            self._rows_key = key
+        return self._rows
 
     # ---- edits of the working copy
     def can_merge(self) -> bool:

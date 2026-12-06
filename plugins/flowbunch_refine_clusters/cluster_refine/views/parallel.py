@@ -68,7 +68,8 @@ class Box(pg.ROI):
 
 
 class ParallelView(QWidget):
-    TIP = ("Markers as axes. Lines: cluster medians (click: select the cluster, Ctrl: add or remove). Violins and "
+    TIP = ("Markers as axes; drag an axis sideways to move its marker. Lines: cluster medians (click: select the "
+           "cluster, Ctrl: add or remove). Violins and "
            "spread bands: the selected clusters and cells. Box: drag along an axis to draw a box; the boxes select "
            "the cells (or clusters) inside every box; right-click a box to remove it")
 
@@ -133,6 +134,11 @@ class ParallelView(QWidget):
         self._applying = False
         self._pan = self.vb.mouseDragEvent
         self.vb.mouseDragEvent = self._drag
+        self.moving = None                     # axis being moved
+        self.drop_line = pg.InfiniteLine(angle=90, pen=pg.mkPen((220, 0, 0), width=3))
+        self.drop_line.setZValue(40)
+        self.drop_line.setVisible(False)
+        self.vb.addItem(self.drop_line)
         self.markers: list[int] = []
         self.median = np.empty((0, 0))
         self._sel_key, self._sel = None, None
@@ -340,8 +346,11 @@ class ParallelView(QWidget):
         return k if 0 <= k < len(self.markers) and abs(x - k) <= 0.45 else None
 
     def _drag(self, ev, axis=None) -> None:
-        if ev.button() != Qt.MouseButton.LeftButton or not self.box_button.isChecked():
+        if ev.button() != Qt.MouseButton.LeftButton:
             self._pan(ev, axis=axis)
+            return
+        if not self.box_button.isChecked():
+            self._move_axis(ev)
             return
         ev.accept()
         p = self.vb.mapSceneToView(ev.scenePos())
@@ -365,6 +374,31 @@ class ParallelView(QWidget):
             self.box_button.setChecked(False)
             if abs(p.y() - y0) > 0:
                 self.add_box(k, min(y0, p.y()), max(y0, p.y()))
+
+    def _move_axis(self, ev) -> None:
+        """Drag an axis sideways: its marker moves (in every view)."""
+        ev.accept()
+        m = len(self.markers)
+        x = self.vb.mapSceneToView(ev.scenePos()).x()
+        if ev.isStart():
+            self.moving = self.axis_at(self.vb.mapSceneToView(ev.buttonDownScenePos()).x())
+        if self.moving is None:
+            return
+        gap = int(min(max(np.ceil(x), 0), m))      # the gap between the axes gap - 1 and gap
+        self.drop_line.setPos(gap - 0.5)
+        self.drop_line.setVisible(True)
+        if ev.isFinish():
+            self.drop_line.setVisible(False)
+            a, self.moving = self.moving, None
+            self.move_axis(a, gap)
+
+    def move_axis(self, a: int, gap: int) -> None:
+        """Move the axis a to the gap before the axis `gap` (len(axes): after the last one)."""
+        if not 0 <= a < len(self.markers):
+            return
+        position = gap - 1 if gap > a else gap
+        if position != a:
+            self.s.move_marker(self.markers[a], position)
 
     def add_box(self, k: int, lo: float, hi: float) -> None:
         """A box on the axis k (replaces the one there), then the selection."""

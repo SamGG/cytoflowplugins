@@ -36,7 +36,7 @@ class Sizes(QWidget):
 
     def refresh(self) -> None:
         s = self.s
-        rows = s.present
+        rows = s.rows()
         for item in (self.bars, self.part):
             if item is not None:
                 self.pw.removeItem(item)
@@ -65,7 +65,7 @@ class Sizes(QWidget):
                          padding=0)
 
     def ticks(self) -> None:
-        rows = self.s.present
+        rows = self.s.rows()
         step = tick_step(len(rows), self.vb.width(), 24)
         self.pw.getAxis("bottom").setTicks([[(i, str(c)) for i, c in enumerate(rows)][::step]])
 
@@ -74,5 +74,6 @@ class Sizes(QWidget):
         if ev.button() != Qt.MouseButton.LeftButton or not self.vb.sceneBoundingRect().contains(pos):
             return
         i = int(round(self.vb.mapSceneToView(pos).x()))
-        if 0 <= i < len(self.s.present):
-            self.s.select_clusters([self.s.present[i]], add=ctrl(ev))
+        rows = self.s.rows()
+        if 0 <= i < len(rows):
+            self.s.select_clusters([rows[i]], add=ctrl(ev))
