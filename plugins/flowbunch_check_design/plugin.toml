@@ -1,6 +1,7 @@
 id = "flowbunch_check_design"
 name = "Check flowBunch design"
 category = "FlowBunch"
+order = 30
 tooltip = "Check the batches, conditions and references of a flowBunch as it is saved, and report the balance of the design. Nothing is written."
 version = "0.1.0"
 api_version = 3

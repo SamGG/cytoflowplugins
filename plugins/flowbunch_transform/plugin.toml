@@ -1,6 +1,7 @@
 id = "flowbunch_transform"
 name = "Adjust transformations"
 category = "FlowBunch"
+order = 90
 tooltip = "Adjust the transformation of each channel of a flowBunch on its cells, in a window of your web browser, then write the flowBunch with the new transformations and a report."
 version = "0.2.0"
 api_version = 3

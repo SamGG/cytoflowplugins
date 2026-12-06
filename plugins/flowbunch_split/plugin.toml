@@ -1,6 +1,7 @@
 id = "flowbunch_split"
 name = "Split cells into FCS files"
 category = "FlowBunch"
+order = 300
 tooltip = "Split the cells of a flowBunch, or of one FCS file that holds a file number, into FCS files: one per file, one per cluster or group of clusters (all files together), or one per file and cluster. Clusters can be merged into named groups."
 version = "0.1.0"
 api_version = 3

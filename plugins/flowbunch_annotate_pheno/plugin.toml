@@ -1,6 +1,7 @@
 id = "flowbunch_annotate_pheno"
 name = "Annotate flowBunch pheno (files)"
 category = "FlowBunch"
+order = 12
 tooltip = "Add a column to the pheno table (one row per file) from the file names, with a regular expression and a preview, or remove columns, in a draft of the metadata, then write the annotated flowBunch."
 version = "0.2.0"
 api_version = 3

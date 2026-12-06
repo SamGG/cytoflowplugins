@@ -1,6 +1,7 @@
 id = "flowbunch_transform_advanced"
 name = "Adjust transformations (advanced)"
 category = "FlowBunch"
+order = 93
 tooltip = "Adjust the transformation of each channel of a flowBunch (cofactor, offset, floor and ceiling) with a bi-channel view of the cells by group, in a window of your web browser, then write the flowBunch with the new transformations and a report."
 version = "0.2.0"
 api_version = 3

@@ -1,6 +1,7 @@
 id = "flowbunch_edit_metadata"
 name = "Edit flowBunch metadata"
 category = "FlowBunch"
+order = 15
 tooltip = "Edit a copy of the metadata of a flowBunch, report what was changed, and write the flowBunch with the new metadata."
 version = "0.1.0"
 api_version = 3

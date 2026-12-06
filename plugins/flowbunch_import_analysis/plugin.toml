@@ -1,6 +1,7 @@
 id = "flowbunch_import_analysis"
 name = "Import analysis results"
 category = "FlowBunch"
+order = 200
 tooltip = "Import the dimension reductions and clusterings computed by another software on exported cells: the cells are matched with those of the export step and saved in a new flowBunch with the labels of the clusters."
 version = "0.1.0"
 api_version = 3

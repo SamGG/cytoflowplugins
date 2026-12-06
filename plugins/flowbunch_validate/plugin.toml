@@ -1,6 +1,7 @@
 id = "flowbunch_validate"
 name = "Validate flowBunch design"
 category = "FlowBunch"
+order = 20
 tooltip = "Check the batches, conditions and references written in the metadata of a flowBunch, report what the user changed, and write the validated flowBunch."
 version = "0.3.0"
 api_version = 3

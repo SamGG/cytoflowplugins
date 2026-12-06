@@ -1,6 +1,7 @@
 id = "fcs_audit_panels"
 name = "Audit FCS panels"
 category = "FCS"
+order = 10
 tooltip = "Audit FCS panels before assembling"
 version = "0.1.0"
 api_version = 3

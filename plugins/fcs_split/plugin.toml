@@ -1,6 +1,7 @@
 id = "fcs_split"
 name = "Split concatenated FCS"
 category = "FCS"
+order = 20
 tooltip = "Parse a concatenated, clustered FCS file, extract features and split cells into FCS files."
 version = "0.9.0"
 api_version = 3
