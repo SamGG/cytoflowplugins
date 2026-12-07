@@ -82,6 +82,16 @@
       "notes": ""
     },
     {
+      "id": "flowbunch_extract_features",
+      "name": "Extract cluster features",
+      "version": "0.1.0",
+      "api_version": 3,
+      "min_app": "0.15.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_extract_features-0.1.0.zip",
+      "sha256": "c6c34ae4d094f057c3535cbcb8863a7177fa3dd3cc413ff722fdf4ae97347779",
+      "notes": ""
+    },
+    {
       "id": "flowbunch_import_analysis",
       "name": "Import analysis results",
       "version": "0.1.1",
@@ -104,11 +114,11 @@
     {
       "id": "flowbunch_split",
       "name": "Split cells into FCS files",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "api_version": 3,
-      "min_app": "0.13.0",
-      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_split-0.1.1.zip",
-      "sha256": "b9d3c081d4cd815586a24e973816e34bfd5281be05c27627c61944d3654ab69c",
+      "min_app": "0.15.0",
+      "url": "https://github.com/SamGG/cytoflowplugins/releases/download/plugins/flowbunch_split-0.1.2.zip",
+      "sha256": "7ca7c81b2f46d22b8f47a1815220cfcfaa625e5b371c71b4b7dcccb9b70bcaa5",
       "notes": ""
     },
     {
@@ -145,8 +155,8 @@
   "r_packages": {
     "cytoElements": {
       "github": "SamGG/cytoElements",
-      "tag": "v0.1.7",
-      "version": "0.1.7"
+      "tag": "v0.1.8",
+      "version": "0.1.8"
     }
   }
 }
