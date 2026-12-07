@@ -148,14 +148,20 @@ class FlowBunchSamplingTool(ToolPlugin):
         f = self.form
         f.addRow("flowBunch folder:", self.flowbunch_dir)
         f.addRow("", self.columns_note)
-        f.addRow("Total cells:", self.total_cells)
+        self.result_col = QLabel()
+        self.result_col.setStyleSheet("color: gray")
+        self.result_col.setTextInteractionFlags(Qt.TextSelectableByMouse)
         f.addRow("Name of the design:", self.suffix)
+        f.addRow("Resulting column:", self.result_col)
+        f.addRow("Total cells:", self.total_cells)
         f.addRow("Cell count column:", self.count_col)
         f.addRow("Condition column:", self.cond_col)
         f.addRow("Batch column:", self.batch_col)
         f.addRow(self.advanced)
 
         self.flowbunch_dir.edit.textChanged.connect(lambda _: self._reload_columns())
+        self.suffix.textChanged.connect(lambda _: self._update_result_col())
+        self._update_result_col()
         self.cond_col.editTextChanged.connect(lambda _: self._update_hints())
         self.batch_col.editTextChanged.connect(lambda _: self._update_hints())
         self._reload_columns()
@@ -189,6 +195,11 @@ class FlowBunchSamplingTool(ToolPlugin):
     def remember_choices(self) -> None:
         for role, combo in (("count", self.count_col), ("condition", self.cond_col), ("batch", self.batch_col)):
             self.remember_column(role, combo.text())
+
+    def _update_result_col(self) -> None:
+        """The column written to the pheno table: sampling_counts_<name of the design>."""
+        name = self.suffix.text().strip()
+        self.result_col.setText(f"sampling_counts_{name}" if name else "sampling_counts_<name of the design>")
 
     def _update_hints(self) -> None:
         """The values of the condition and batch columns, as an example of the weights."""

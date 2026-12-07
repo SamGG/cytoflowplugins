@@ -4,7 +4,7 @@ Independent of any host application: give it an input folder (write_inputs build
 and it returns, or writes, what the user decided."""
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from .api import browse  # noqa: E402
 from .io import (InputError, read_autosave, read_inputs, read_result, remove_autosave,  # noqa: E402
