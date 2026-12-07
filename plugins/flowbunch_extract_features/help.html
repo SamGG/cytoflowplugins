@@ -1,0 +1,49 @@
+<h3>Extract cluster features</h3>
+<p>Describes the clusters of <b>one clustering</b> of a flowBunch: how many cells each cluster has in each file,
+which markers identify it, and how functional markers behave in each file. The flowBunch must hold its cells (it
+was saved by <i>Import analysis results</i> or <i>Refine clusters</i>). The step never modifies it.</p>
+<h4>Input</h4>
+<ul>
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the <i>data/</i>
+folder of an <i>Import analysis results</i> step (<b>From step…</b>). It must hold one flowBunch. The clusterings,
+annotations, channels and pheno columns are listed from the sheets <i>analysis</i>, <i>dictionary</i>, <i>panel</i>
+and <i>pheno</i> of <i>&lt;name&gt;-meta.xlsx</i>; the step reads the <i>.rds</i> itself.</li>
+<li><b>File name column</b>: the pheno column that names the files in the tables. Empty: the name of the FCS file
+without its extension. A name used twice gets the file number.</li>
+<li><b>Clustering</b>: the clustering channel. <b>Annotation</b>: the names given to the clusters; a clustering can
+have several (a cell type and a lineage, for instance), choose one. The list is enabled when there are several.
+The cluster 0 is <i>unassigned</i>.</li>
+</ul>
+<h4>Markers</h4>
+<ul>
+<li><b>Lineage markers</b> (required): they tell the clusters apart. The MFI of each cluster is computed on all its
+cells, in all the files.</li>
+<li><b>Functional markers</b> (optional, none is fine): the MFI and the quantiles of each cluster are computed in
+each file.</li>
+</ul>
+<p>Both lists have <b>Copy</b> and <b>Paste</b>, as in the other tools. The MFI is the <b>median</b> of the values
+stored in the cells, on the scale of the clustering (transformed when the flowBunch is).</p>
+<h4>Options</h4>
+<ul>
+<li><b>Minimum cells</b>: the least number of cells of a cluster in a file to compute its MFI and quantiles
+(functional markers); below, they are left empty.</li>
+<li><b>Keep the unassigned cells</b>: unticked, the cluster 0 is left out of everything, the totals of the
+frequencies included.</li>
+<li><b>Long table</b>: CSV (default) or XLSX. An XLSX sheet holds at most 1,048,575 rows: a longer table stops the
+step before anything is written; use CSV or fewer functional markers.</li>
+</ul>
+<h4>Output</h4>
+<p>In <i>reports/</i>, with the name of the clustering:</p>
+<ul>
+<li><i>&lt;clustering&gt;_features.xlsx</i>, tabs <i>pheno</i> (the pheno table of the flowBunch), <i>count</i>
+(cluster × file), <i>freq</i> (percent of the cells of the file, each file adds up to 100),
+<i>mfi_lineage</i> (cluster × lineage marker, with the number of cells), and <i>mfi_functional</i> (one row per
+cluster and marker, one column per file; only with functional markers).</li>
+<li><i>&lt;clustering&gt;_features_long.csv</i> (or .xlsx): one row per value, with the columns <i>cluster</i>,
+<i>cluster_name</i>, <i>marker</i>, <i>file</i>, <i>measure</i> and <i>value</i>. The measure <i>mfi</i> is the median
+of all the files (<i>file</i> is empty) for every marker; <i>count</i> and <i>freq</i> have no marker;
+<i>q05</i>, <i>q10</i>, <i>q25</i>, <i>q50</i> (the MFI of the file), <i>q75</i>, <i>q90</i> and <i>q95</i> are the
+functional markers in each file. Empty values are not listed.</li>
+</ul>
+<p>The counts and frequencies are those of the cells the flowBunch holds: they are not the events of the FCS files
+when the cells were sampled.</p>

@@ -11,11 +11,10 @@ from PySide6.QtWidgets import (
 )
 
 from cytoflowgui.api import ToolPlugin
-from cytoflowgui.services import fcs, metatable
+from cytoflowgui.services import fcs
+from cytoflowgui.services.metatable import flowbunch_names, read_clusterings, read_dictionary, try_read_table
 from cytoflowgui.widgets import ColumnCombo, MarkerSelector
 
-# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
 FCS_FILTER = "FCS files (*.fcs);;All files (*)"
 MODES = [
     ("One file per FCS file", "file"),
@@ -27,66 +26,9 @@ UNNAMED = "(unnamed)"            # the annotation of a clustering that has one o
 DEFAULT_REMAINING = "other"
 
 
-def flowbunch_names(folder: Path) -> list[str]:
-    """Names of the flowBunches saved in a folder (temporary and Excel lock files are ignored)."""
-    names = set()
-    for f in folder.iterdir():
-        m = SNAPSHOT.match(f.name)
-        if m and f.is_file() and not f.name.startswith(("~$", ".")):
-            names.add(m.group("name"))
-    return sorted(names)
-
-
 def safe_tag(text: str) -> str:
     """What the script makes of a name to put it in a file name (R: .safe_label), lowercase to compare."""
     return re.sub(r"[^A-Za-z0-9._-]+", "_", text)
-
-
-def _read(meta: Path, sheet: str):
-    try:
-        return metatable.read_table(meta, sheet)
-    except metatable.MetaError:
-        return None
-
-
-def _column(table, name: str) -> list[str] | None:
-    real = table.find_column(name)
-    return table.texts(real) if real else None
-
-
-def read_clusterings(meta: Path) -> list[tuple[str, str]] | None:
-    """[(channel, name)] of the clusterings of the sheet 'analysis' of <name>-meta.xlsx; None when the file or
-    the sheet is not there (flowBunch saved by an older version)."""
-    table = _read(meta, "analysis")
-    if table is None:
-        return None
-    channel, name, kind = (_column(table, c) for c in ("fcs_colname", "name", "type"))
-    if channel is None or kind is None:
-        return None
-    names = name or channel
-    return [(c, n or c) for c, n, k in zip(channel, names, kind) if k.strip().lower() == "cluster" and c]
-
-
-def read_dictionary(meta: Path) -> dict[str, dict[str, list[tuple[int, str]]]] | None:
-    """{channel: {annotation: [(level, label)]}} of the sheet 'dictionary'. The annotation of a clustering that
-    has one only, without a name, is ''. None when there is no such sheet."""
-    table = _read(meta, "dictionary")
-    if table is None:
-        return None
-    channel, level, label = (_column(table, c) for c in ("fcs_colname", "level", "label"))
-    if channel is None or level is None or label is None:
-        return None
-    annotation = _column(table, "pheno_col") or [""] * len(channel)
-    out: dict[str, dict[str, list[tuple[int, str]]]] = {}
-    for c, a, lv, lb in zip(channel, annotation, level, label):
-        if not c:
-            continue
-        try:
-            code = int(float(lv))
-        except ValueError:
-            continue
-        out.setdefault(c, {}).setdefault("" if a.strip().upper() == "NA" else a, []).append((code, lb))
-    return out
 
 
 class ClusterPickDialog(QDialog):
@@ -256,7 +198,7 @@ class FlowBunchSplitTool(ToolPlugin):
         elif not meta.is_file():
             note = f"{meta.name} not found: type the names of the channels."
         else:
-            self._pheno, self._panel = _read(meta, "pheno"), _read(meta, "panel")
+            self._pheno, self._panel = try_read_table(meta, "pheno"), try_read_table(meta, "panel")
             self._clusterings, self._dictionary = read_clusterings(meta), read_dictionary(meta)
             if self._clusterings is None:
                 note = (f"{meta.name} has no sheet 'analysis' (saved by an older version): type the clustering "

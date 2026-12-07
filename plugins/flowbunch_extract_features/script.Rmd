@@ -1,0 +1,237 @@
+---
+title: "Extract cluster features"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+params:
+  params_file: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE, message = FALSE, warning = FALSE,
+  fig.width = 9, fig.height = 5
+)
+```
+
+```{r load config and validate, include=FALSE}
+# ---- Load configuration --------------------------------------------------
+cfg <- jsonlite::read_json(params$params_file, simplifyVector = TRUE)
+# shared helpers of cytoflowgui: log_msg, with_log, note, is_text, ...
+source(file.path(cfg$helpers_dir, "helpers.R"), local = TRUE)
+log_msg("Configuration loaded")
+# ---- Validate configuration ----------------------------------------------
+log_msg("Validating configuration...")
+text_or_null <- function(x) is.null(x) || is_text(x)
+stopifnot(
+  "flowbunch_dir must be a non-empty string" = is_text(cfg$flowbunch_dir),
+  "data_dir must be given by cytoflowgui" = is_text(cfg$data_dir),
+  "reports_dir must be given by cytoflowgui" = is_text(cfg$reports_dir),
+  "cluster_channel must be a non-empty string" = is_text(cfg$cluster_channel),
+  "annotation must be empty or a string" = text_or_null(cfg$annotation),
+  "file_name_col must be empty or a string" = text_or_null(cfg$file_name_col),
+  "at least one lineage marker is required" = length(as_chr(cfg$lineage)) > 0,
+  "min_cells must be a whole number of 1 or more" =
+    is.numeric(cfg$min_cells) && length(cfg$min_cells) == 1 &&
+    cfg$min_cells >= 1 && cfg$min_cells == round(cfg$min_cells),
+  "include_unassigned must be TRUE or FALSE" = is_flag(cfg$include_unassigned),
+  "long_format must be csv or xlsx" = isTRUE(cfg$long_format %in% c("csv", "xlsx"))
+)
+log_msg("Configuration validated")
+```
+
+## Processing
+
+```{r load_packages}
+log_msg("Loading required packages...")
+suppressPackageStartupMessages({
+  library(cytoElements)
+  library(knitr)
+})
+if (!"fb_features" %in% getNamespaceExports("cytoElements")) {
+  stop(
+    "The installed cytoElements is too old for this plugin: install the ",
+    "current version of the package (devtools::install)."
+  )
+}
+```
+
+```{r compute}
+# ---- Read the flowBunch ----------------------------------------------------
+src_dir <- normalizePath(cfg$flowbunch_dir, winslash = "/", mustWork = TRUE)
+log_msg("Opening the flowBunch in %s", src_dir)
+fb0 <- with_log(fb_open(project_dir = src_dir, from = "rdata", check_fcs = FALSE))
+
+# ---- Features -------------------------------------------------------------
+lineage <- as_chr(cfg$lineage)
+functional <- as_chr(cfg$functional)
+if (!length(functional)) functional <- NULL
+feature_notes <- character(0)
+res <- withCallingHandlers(
+  fb_features(
+    fb0,
+    cluster_channel = cfg$cluster_channel,
+    annotation = cfg$annotation,
+    lineage = lineage,
+    functional = functional,
+    file_name_col = cfg$file_name_col,
+    min_cells = as.integer(cfg$min_cells),
+    include_unassigned = isTRUE(cfg$include_unassigned)
+  ),
+  warning = function(w) {
+    feature_notes <<- c(feature_notes, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }
+)
+for (m in feature_notes) note("%s", gsub("\n", " ", m))
+info <- res$info
+if (info$below_min_cells > 0 && !is.null(functional)) {
+  note(
+    "%d cluster/file pair(s) have fewer than %d cells: their MFI and quantiles are empty",
+    info$below_min_cells, as.integer(cfg$min_cells)
+  )
+}
+log_msg(
+  "%d cells, %d clusters, %d files", info$n_cells, info$n_clusters,
+  info$n_files
+)
+
+# the Excel limit is checked before anything is written
+xlsx_rows <- 1048575L
+if (cfg$long_format == "xlsx" && nrow(res$long) > xlsx_rows) {
+  stop(
+    "The long table has ", format(nrow(res$long), big.mark = ","), " rows, ",
+    "more than an XLSX sheet can hold (", format(xlsx_rows, big.mark = ","),
+    "): choose the CSV format, or select fewer functional markers."
+  )
+}
+```
+
+```{r save_tables}
+# ---- Tables ---------------------------------------------------------------
+dir.create(cfg$reports_dir, recursive = TRUE, showWarnings = FALSE)
+analysis <- fb0@procs$analysis
+clustering <- cfg$cluster_channel
+if (is.data.frame(analysis)) {
+  nm <- analysis$name[analysis$fcs_colname %in% cfg$cluster_channel]
+  if (length(nm) && !is.na(nm[1]) && nzchar(nm[1])) clustering <- nm[1]
+}
+prefix <- safe_name(clustering)
+
+sheets <- list(
+  pheno = res$pheno, count = res$count, freq = res$freq,
+  mfi_lineage = res$mfi_lineage
+)
+if (!is.null(res$mfi_file)) sheets$mfi_functional <- res$mfi_file
+wide <- file.path(cfg$reports_dir, paste0(prefix, "_features.xlsx"))
+writexl::write_xlsx(sheets, wide)
+log_msg("Wrote %s", basename(wide))
+
+long <- file.path(
+  cfg$reports_dir, paste0(prefix, "_features_long.", cfg$long_format)
+)
+if (cfg$long_format == "csv") {
+  utils::write.csv(
+    res$long, long, row.names = FALSE, na = "", fileEncoding = "UTF-8"
+  )
+} else {
+  writexl::write_xlsx(list(long = res$long), long)
+}
+log_msg("Wrote %s (%d rows)", basename(long), nrow(res$long))
+```
+
+## Result
+
+```{r ignore errors from now, echo=FALSE}
+# ---- From here on, only the report is left -----------------------------------
+# The tables are written, so an error in a report chunk must not fail the step.
+report_only_from_here()
+```
+
+```{r verdict, results='asis'}
+cat(sprintf(
+  paste0(
+    "<div style=\"background:#e6f4ea;border-left:6px solid #2e7d32;",
+    "padding:8px 12px\"><b>%d cluster(s)</b> of <b>%s</b> in %d file(s), ",
+    "%s cells.</div>\n\n"
+  ),
+  info$n_clusters, clustering, info$n_files,
+  format(info$n_cells, big.mark = ",")
+))
+```
+
+```{r notes, results='asis'}
+print_notes()
+```
+
+The counts and frequencies are those of the cells the flowBunch holds: they are
+not the events of the FCS files when the cells were sampled. The MFI is the
+median of the values stored in the cells
+`r if (isTRUE(info$transformed)) "(transformed)" else ""`. The MFI of the
+lineage markers pools all the cells of a cluster; the values of the functional
+markers are computed in each file.
+
+```{r summary}
+summary_info <- step_info(
+  cfg, "flowbunch_dir",
+  c(
+    "flowBunch name" = fb0@storage$basen,
+    "Clustering" = clustering,
+    "Annotation" = if (is.null(cfg$annotation)) "-" else cfg$annotation,
+    "Lineage markers" = paste(utils::tail(colnames(res$mfi_lineage), -3), collapse = ", "),
+    "Functional markers" = if (is.null(res$mfi_file)) "-" else
+      paste(unique(res$mfi_file$marker), collapse = ", "),
+    "Minimum cells" = if (is.null(functional)) "-" else cfg$min_cells,
+    "Unassigned cells" = if (isTRUE(cfg$include_unassigned))
+      sprintf("kept (%d)", info$n_unassigned) else
+        sprintf("left out (%d)", info$n_unassigned),
+    "Clusters" = info$n_clusters,
+    "Files" = info$n_files,
+    "Cells" = info$n_cells
+  )
+)
+knitr::kable(summary_info)
+```
+
+## Counts
+
+```{r count table}
+DT::datatable(
+  res$count, rownames = FALSE, filter = "top",
+  options = list(pageLength = 15, scrollX = TRUE),
+  caption = "Cells of each cluster in each file"
+)
+```
+
+## Frequencies
+
+```{r freq table}
+DT::datatable(
+  res$freq, rownames = FALSE, filter = "top",
+  options = list(pageLength = 15, scrollX = TRUE),
+  caption = "Percent of the cells of each file"
+) |> DT::formatRound(columns = seq_len(ncol(res$freq))[-(1:2)], digits = 2)
+```
+
+## MFI of the lineage markers
+
+```{r mfi table}
+DT::datatable(
+  res$mfi_lineage, rownames = FALSE, filter = "top",
+  options = list(pageLength = 15, scrollX = TRUE),
+  caption = "Median of all the cells of each cluster"
+) |> DT::formatRound(columns = seq_len(ncol(res$mfi_lineage))[-(1:3)], digits = 3)
+```
+
+## Output
+
+```{r output, results='asis'}
+cat(paste0("- `", wide, "`: tabs ", paste(names(sheets), collapse = ", "), "\n"))
+cat(paste0("- `", long, "`: ", format(nrow(res$long), big.mark = ","),
+           " rows\n"))
+```
+
+```{r footer, child = file.path(cfg$helpers_dir, "footer.Rmd")}
+```
