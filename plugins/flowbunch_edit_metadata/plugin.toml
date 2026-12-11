@@ -3,7 +3,7 @@ name = "Edit flowBunch metadata"
 category = "FlowBunch"
 order = 15
 tooltip = "Edit a copy of the metadata of a flowBunch, report what was changed, and write the flowBunch with the new metadata."
-version = "0.1.1"
+version = "0.2.0"
 api_version = 3
 entry = "gui.py:FlowBunchEditMetadataTool"
 rmd = "script.Rmd"
@@ -12,7 +12,7 @@ help = "help.html"
 [requires]
 app = "0.11.0"
 python = []
-r = ["cytoElements>=0.1.4", "knitr", "jsonlite", "rmarkdown"]
+r = ["cytoElements>=0.2.0", "knitr", "jsonlite", "rmarkdown"]
 bioc = []
 
 # input: the folder of a flowBunch, the data folder of a step that wrote one

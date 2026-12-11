@@ -5,7 +5,7 @@ column of the <i>pheno</i> table, <i>sampling_counts_&lt;name&gt;</i>, in a new 
 that produced the flowBunch is never modified, and no cell is read: a later step does the drawing.</p>
 <h4>Input</h4>
 <ul>
-<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-meta.json</i>, for instance the
 <i>data/</i> folder of a <i>Create flowBunch</i>, <i>Validate flowBunch design</i> or previous sampling step
 (<b>From step…</b>). It must hold one flowBunch.</li>
 <li><b>Total cells</b>: the number of cells to draw from all the files together. This is the <b>grand total</b>
@@ -42,6 +42,6 @@ condition. When a batch and condition cannot supply its share, the step stops an
 design can give.</p>
 <h4>Output</h4>
 <p>The step folder holds <i>data/</i> with the flowBunch (<i>&lt;name&gt;-meta.xlsx</i> and
-<i>&lt;name&gt;-flowBunch.rds</i>) with one new pheno column, <i>sampling_counts_&lt;name&gt;</i>: the number of cells to draw from each file. The
+<i>&lt;name&gt;-meta.json</i>) with one new pheno column, <i>sampling_counts_&lt;name&gt;</i>: the number of cells to draw from each file. The
 report shows the counts per batch and condition, planned and obtained shares, plots, and the plan of every file
 (with its ideal share and whether it is used up) in a table that can be filtered and sorted.</p>

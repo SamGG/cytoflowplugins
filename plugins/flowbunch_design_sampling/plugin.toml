@@ -3,7 +3,7 @@ name = "Design sampling counts"
 category = "FlowBunch"
 order = 70
 tooltip = "Decide how many cells to draw from each file of a flowBunch, balanced across batches and conditions, and write the counts to a new column of the pheno table."
-version = "0.2.2"
+version = "0.3.0"
 api_version = 3
 entry = "gui.py:FlowBunchSamplingTool"
 rmd = "script.Rmd"
@@ -13,7 +13,7 @@ help = "help.html"
 # 0.13.0: widgets.ColumnCombo and services/metatable.py
 app = "0.13.0"
 python = []
-r = ["cytoElements", "ggplot2", "knitr", "jsonlite", "rmarkdown", "DT"]
+r = ["cytoElements>=0.2.0", "ggplot2", "knitr", "jsonlite", "rmarkdown", "DT"]
 bioc = []
 
 # input: the folder of a flowBunch, the data folder of a creation, validation or sampling step

@@ -3,7 +3,7 @@ name = "Adjust transformations"
 category = "FlowBunch"
 order = 90
 tooltip = "Adjust the transformation of each channel of a flowBunch on its cells, in a window of your web browser, then write the flowBunch with the new transformations and a report."
-version = "0.2.1"
+version = "0.3.0"
 api_version = 3
 entry = "gui.py:FlowBunchTransformTool"
 rmd = "script.Rmd"
@@ -12,7 +12,7 @@ help = "help.html"
 [requires]
 app = "0.12.0"
 python = []
-r = ["cytoElements", "ggplot2", "knitr", "jsonlite", "rmarkdown", "DT", "shiny"]
+r = ["cytoElements>=0.2.0", "ggplot2", "knitr", "jsonlite", "rmarkdown", "DT", "shiny"]
 bioc = []
 
 # the Shiny app (app/app.R) runs first and returns the transformations; script.Rmd writes the outputs

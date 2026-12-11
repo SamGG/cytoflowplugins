@@ -11,8 +11,8 @@ from PySide6.QtWidgets import QAbstractItemView, QComboBox, QHBoxLayout, QHeader
 from cytoflowgui.api import ToolPlugin
 from cytoflowgui.services import fcs
 
-# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
+# the files of a flowBunch folder: <name>-meta.json, or the .rds / .RData of older versions
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
 ROLES = [("ignore", "ignore"), ("dimension reduction", "dr"), ("clustering", "cluster")]
 KEYS = ("file_no", "cell_no")
 # UMAP_1, tSNE-X, PC2: a stem that names a reduction, then the axis
@@ -244,7 +244,7 @@ class FlowBunchImportAnalysisTool(ToolPlugin):
             return "Select the data folder of an export step."
         names = flowbunch_names(Path(folder))
         if len(names) != 1:
-            return "The export folder must hold one flowBunch (<name>-flowBunch.rds)."
+            return "The export folder must hold one flowBunch (<name>-meta.json)."
         if not exported_files(Path(folder)):
             return "No exported FCS file in the fcs/ folder of the export folder."
         path = self.analyzed.path()

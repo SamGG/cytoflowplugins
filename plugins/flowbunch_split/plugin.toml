@@ -3,7 +3,7 @@ name = "Split cells into FCS files"
 category = "FlowBunch"
 order = 300
 tooltip = "Split the cells of a flowBunch, or of one FCS file that holds a file number, into FCS files: one per file, one per cluster or group of clusters (all files together), or one per file and cluster. Clusters can be merged into named groups."
-version = "0.1.2"
+version = "0.2.0"
 api_version = 3
 entry = "gui.py:FlowBunchSplitTool"
 rmd = "script.Rmd"
@@ -11,9 +11,9 @@ help = "help.html"
 
 [requires]
 # 0.15.0: services.metatable.flowbunch_names, read_clusterings and read_dictionary
-app = "0.15.0"
+app = "0.16.0"
 python = []
-r = ["cytoElements>=0.1.7", "knitr", "jsonlite", "rmarkdown", "DT", "writexl"]
+r = ["cytoElements>=0.2.0", "knitr", "jsonlite", "rmarkdown", "DT", "writexl"]
 bioc = []
 
 # the folder of a flowBunch that holds its clusterings, for instance the data folder of an Import analysis

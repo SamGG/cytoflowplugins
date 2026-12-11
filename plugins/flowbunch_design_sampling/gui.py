@@ -13,8 +13,8 @@ from cytoflowgui.api import ToolPlugin
 from cytoflowgui.services import metatable
 from cytoflowgui.widgets import ColumnCombo
 
-# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
+# the files of a flowBunch folder: <name>-meta.json, or the .rds / .RData of older versions
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
 SUFFIX = re.compile(r"^[A-Za-z0-9._-]+$")
 INCOMPLETE = [("Warn and go on", "warn"), ("Stop", "stop"),
               ("Keep the conditions present in every batch", "common")]
@@ -105,7 +105,7 @@ class FlowBunchSamplingTool(ToolPlugin):
             "conditions, and write the counts to a new column of the pheno table.")
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
-        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds")
+        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-meta.json")
         self.total_cells = QSpinBox()
         self.total_cells.setRange(1, MAX_CELLS)
         self.total_cells.setValue(100_000)
@@ -214,7 +214,7 @@ class FlowBunchSamplingTool(ToolPlugin):
             return "Select the folder of a flowBunch."
         names = flowbunch_names(Path(folder))
         if not names:
-            return "No flowBunch snapshot (<name>-flowBunch.rds) in this folder."
+            return "No flowBunch (<name>-meta.json) in this folder."
         if len(names) > 1:
             return f"Several flowBunches in this folder ({', '.join(names)}): select a folder with one."
         suffix = self.suffix.text().strip()

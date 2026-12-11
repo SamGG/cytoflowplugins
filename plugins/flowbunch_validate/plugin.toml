@@ -3,7 +3,7 @@ name = "Validate flowBunch design"
 category = "FlowBunch"
 order = 20
 tooltip = "Check the batches, conditions and references written in the metadata of a flowBunch, report what the user changed, and write the validated flowBunch."
-version = "0.3.1"
+version = "0.4.0"
 api_version = 3
 entry = "gui.py:FlowBunchValidateTool"
 rmd = "script.Rmd"
@@ -12,7 +12,7 @@ help = "help.html"
 [requires]
 app = "0.11.0"
 python = []
-r = ["cytoElements>=0.1.3", "ggplot2", "knitr", "jsonlite", "rmarkdown"]
+r = ["cytoElements>=0.2.0", "ggplot2", "knitr", "jsonlite", "rmarkdown"]
 bioc = []
 
 # input: the folder of a flowBunch, the data folder of a creation or a validation step

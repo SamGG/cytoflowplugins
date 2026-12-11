@@ -11,7 +11,7 @@ opens the copy in Excel. Edit it, without adding or renaming files or channels (
 a step: delete the attempts you do not need.</li>
 </ol>
 <ul>
-<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-meta.json</i>, for instance the
 <i>data/</i> folder of a <i>Create flowBunch</i> step (<b>From step…</b>). It must hold one flowBunch.</li>
 <li><b>Drafted metadata</b>: a copy of the metadata that you edit. It is kept in the workspace, not in a step.
 A flowBunch can have several drafts: pick one in the list. <b>New draft…</b> asks for a name, <b>Open</b> opens
@@ -45,5 +45,5 @@ the input flowBunch are kept. The resulting flowBunch must be consistent (unique
 <h4>Output</h4>
 <p>The report shows whether the flowBunch was written, the problems found and the values restored, and the
 accepted changes compared with the input flowBunch. The step folder then holds <i>data/</i> with the new flowBunch
-(<i>&lt;name&gt;-meta.xlsx</i> and <i>&lt;name&gt;-flowBunch.rds</i>), which later steps can use. The step ends
+(<i>&lt;name&gt;-meta.xlsx</i> and <i>&lt;name&gt;-meta.json</i>), which later steps can use. The step ends
 with the status <i>ok</i> even when nothing was written: read the report.</p>

@@ -26,7 +26,7 @@ class FlowBunchExtractFeaturesTool(ToolPlugin):
         self._dictionary: dict | None = None                        # None: no sheet 'dictionary'
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
-        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds, saved with its cells")
+        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-meta.json, saved with its cells")
         self.folder_note = QLabel()
         self.folder_note.setStyleSheet("color: gray")
         self.folder_note.setWordWrap(True)
@@ -191,7 +191,7 @@ class FlowBunchExtractFeaturesTool(ToolPlugin):
             return "Select the folder of a flowBunch."
         names = flowbunch_names(Path(folder))
         if not names:
-            return "No flowBunch snapshot (<name>-flowBunch.rds) in this folder."
+            return "No flowBunch (<name>-meta.json) in this folder."
         if len(names) > 1:
             return f"Several flowBunches in this folder ({', '.join(names)}): select a folder with one."
         if not self.cluster_ch.currentText().strip():

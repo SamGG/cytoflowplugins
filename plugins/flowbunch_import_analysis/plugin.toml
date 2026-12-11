@@ -3,7 +3,7 @@ name = "Import analysis results"
 category = "FlowBunch"
 order = 200
 tooltip = "Import the dimension reductions and clusterings computed by another software on exported cells: the cells are matched with those of the export step and saved in a new flowBunch with the labels of the clusters."
-version = "0.1.1"
+version = "0.2.0"
 api_version = 3
 entry = "gui.py:FlowBunchImportAnalysisTool"
 rmd = "script.Rmd"
@@ -12,7 +12,7 @@ help = "help.html"
 [requires]
 app = "0.13.0"
 python = []
-r = ["cytoElements>=0.1.6", "ggplot2", "ggrepel", "pheatmap", "knitr", "jsonlite", "rmarkdown", "DT"]
+r = ["cytoElements>=0.2.0", "ggplot2", "ggrepel", "pheatmap", "knitr", "jsonlite", "rmarkdown", "DT"]
 bioc = []
 
 # the data folder of an Export cells to FCS step: its flowBunch, and the exported files in fcs/

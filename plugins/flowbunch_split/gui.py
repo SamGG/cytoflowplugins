@@ -74,7 +74,7 @@ class FlowBunchSplitTool(ToolPlugin):
         self._loading = False
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
-        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds")
+        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-meta.json")
         self.folder_note = QLabel()
         self.folder_note.setStyleSheet("color: gray")
         self.folder_note.setWordWrap(True)
@@ -404,7 +404,7 @@ class FlowBunchSplitTool(ToolPlugin):
             return "Select the folder of a flowBunch."
         names = flowbunch_names(Path(folder))
         if not names:
-            return "No flowBunch snapshot (<name>-flowBunch.rds) in this folder."
+            return "No flowBunch (<name>-meta.json) in this folder."
         if len(names) > 1:
             return f"Several flowBunches in this folder ({', '.join(names)}): select a folder with one."
         if self.fcs.path() and not Path(self.fcs.path()).is_file():

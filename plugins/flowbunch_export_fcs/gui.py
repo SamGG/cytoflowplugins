@@ -13,8 +13,8 @@ from cytoflowgui.api import ToolPlugin
 from cytoflowgui.services import metatable
 from cytoflowgui.widgets import ColumnCombo, ColumnListEdit, split_names
 
-# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
+# the files of a flowBunch folder: <name>-meta.json, or the .rds / .RData of older versions
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
 GROUPINGS = [
     ("One file with all the cells", "all"),
     ("One file per FCS file", "file"),
@@ -76,7 +76,7 @@ class FlowBunchExportFcsTool(ToolPlugin):
             "matrix, and concatenate the cells to FCS file(s), with the batch, condition... as integer channels.")
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
-        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds")
+        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-meta.json")
         # the columns of the pheno table are listed when the folder holds one flowBunch; a name can still be typed
         self.table = None
         self.columns_note = QLabel()
@@ -214,7 +214,7 @@ class FlowBunchExportFcsTool(ToolPlugin):
             return "Select the folder of a flowBunch."
         names = flowbunch_names(Path(folder))
         if not names:
-            return "No flowBunch snapshot (<name>-flowBunch.rds) in this folder."
+            return "No flowBunch (<name>-meta.json) in this folder."
         if len(names) > 1:
             return f"Several flowBunches in this folder ({', '.join(names)}): select a folder with one."
         if not self.counts_col.text().strip():

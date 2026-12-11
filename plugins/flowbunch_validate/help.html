@@ -13,7 +13,7 @@ otherwise. Do not rename, add or delete files. Save the file.</li>
 a step: delete the attempts you do not need.</li>
 </ol>
 <ul>
-<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-meta.json</i>, for instance the
 <i>data/</i> folder of a <i>Create flowBunch</i> step (<b>From step…</b>), or of a previous validation step.
 It must hold one flowBunch.</li>
 <li><b>Drafted metadata</b>: a copy of the metadata that you edit. It is kept in the workspace, not in a step, so the step that
@@ -52,6 +52,6 @@ changed outside the four design columns.</p>
 <h4>Output</h4>
 <p>The report shows the verdict, the problems found, the files per batch and condition, and every cell changed
 compared with the flowBunch as it was created. When the design is valid, the step folder holds <i>data/</i>
-with the validated flowBunch (<i>&lt;name&gt;-meta.xlsx</i> and <i>&lt;name&gt;-flowBunch.rds</i>), which later
+with the validated flowBunch (<i>&lt;name&gt;-meta.xlsx</i> and <i>&lt;name&gt;-meta.json</i>), which later
 steps can use like the one of the creation step. The step ends with the status <i>ok</i> even when the design
 is not valid: read the verdict of the report.</p>

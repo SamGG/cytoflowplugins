@@ -17,7 +17,7 @@ and the 2D density of X and Y.</li>
 not end the step.</li>
 </ol>
 <ul>
-<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-flowBunch.rds</i>, for instance the
+<li><b>flowBunch folder</b>: the folder holding <i>&lt;name&gt;-meta.json</i>, for instance the
 <i>data/</i> folder of a <i>Create flowBunch</i> step (<b>From step…</b>). It must hold one flowBunch.</li>
 <li><b>Cells per file</b>, <b>Seed</b>: the cells drawn from each file for the views. The same seed draws the same
 cells; the report draws the same ones. The number can be changed in the editor (<b>Sampling</b>).</li>
@@ -36,7 +36,7 @@ negative), the palettes.</li>
 </ul>
 <h4>Output</h4>
 <p>The step folder holds <i>data/</i> with the flowBunch (<i>&lt;name&gt;-meta.xlsx</i> and
-<i>&lt;name&gt;-flowBunch.rds</i>), whose panel has the new <i>transf_method</i>, <i>transf_params</i>,
+<i>&lt;name&gt;-meta.json</i>), whose panel has the new <i>transf_method</i>, <i>transf_params</i>,
 <i>transf_offset</i> and the display limits <i>x_min</i>, <i>x_max</i>, <i>c_min</i>, <i>c_max</i> (written for every
 marker channel); <i>reports/transformations.csv</i> (each channel before and after); <i>reports/figures/</i> (the view
 of each channel that changed); <i>interactive_result.json</i> (what you applied); and the report.</p>

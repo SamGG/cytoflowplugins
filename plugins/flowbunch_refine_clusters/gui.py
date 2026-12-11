@@ -9,8 +9,8 @@ from PySide6.QtWidgets import QLineEdit
 
 from cytoflowgui.api import ToolPlugin
 
-# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
+# the files of a flowBunch folder: <name>-meta.json, or the .rds / .RData of older versions
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
 
 
 def flowbunch_names(folder: Path) -> list[str]:
@@ -32,7 +32,7 @@ class FlowBunchRefineClustersTool(ToolPlugin):
         self.run_btn.setText("Open the browser")
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
-        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds, with its cells")
+        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-meta.json, with its cells")
         self.clustering_name = QLineEdit()
         self.clustering_name.setPlaceholderText("default: <clustering> refined")
         self.clustering_name.setToolTip("Name of the new clustering. A name already used gets a number.")
@@ -47,7 +47,7 @@ class FlowBunchRefineClustersTool(ToolPlugin):
             return "Select the folder of a flowBunch."
         names = flowbunch_names(Path(folder))
         if not names:
-            return "No flowBunch snapshot (<name>-flowBunch.rds) in this folder."
+            return "No flowBunch (<name>-meta.json) in this folder."
         if len(names) > 1:
             return f"Several flowBunches in this folder ({', '.join(names)}): select a folder with one."
         return None

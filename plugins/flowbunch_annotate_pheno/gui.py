@@ -19,8 +19,8 @@ from cytoflowgui.api import DraftError, Drafts, ToolPlugin
 from cytoflowgui.services import metatable
 from cytoflowgui.widgets import ColumnSelector
 
-# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
+# the files of a flowBunch folder: <name>-meta.json, or the .rds / .RData of older versions
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
 NO_DRAFT = "(none)"
 # The rules of cytoElements::fb_meta_restore(), applied by the script.
 # Never removed, and not listed among the columns to remove: what identifies the files and their events.
@@ -98,7 +98,7 @@ class FlowBunchAnnotatePhenoTool(ToolPlugin):
             "metadata. Then run: the step applies the draft and writes a new flowBunch.")
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
-        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds")
+        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-meta.json")
         self.meta_file = self.input_picker("meta_file", "Excel files (*.xlsx);;All files (*)")
         self.meta_file.edit.setPlaceholderText("a draft (above), or your own edited copy of <name>-meta.xlsx")
         self.table = None                                                 # the pheno sheet of the draft
@@ -482,7 +482,7 @@ class FlowBunchAnnotatePhenoTool(ToolPlugin):
             return "Select the folder of a flowBunch."
         names = flowbunch_names(Path(folder))
         if not names:
-            return "No flowBunch snapshot (<name>-flowBunch.rds) in this folder."
+            return "No flowBunch (<name>-meta.json) in this folder."
         if len(names) > 1:
             return f"Several flowBunches in this folder ({', '.join(names)}): select a folder with one."
         p = self._meta_path()

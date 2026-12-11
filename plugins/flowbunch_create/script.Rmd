@@ -46,8 +46,9 @@ suppressPackageStartupMessages({
   library(knitr)
   library(lubridate)
 })
-# cytoElements stores a flowBunch directly in its folder (<name>-meta.xlsx and
-# <name>-flowBunch.rds); an older installed version would write elsewhere
+# cytoElements stores a flowBunch directly in its folder (<name>-meta.json and
+# <name>-meta.xlsx); an older installed version would write elsewhere (the
+# minimum version in plugin.toml is checked by the app before the run)
 if (!"fb_resolve_fcs" %in% getNamespaceExports("cytoElements")) {
   stop(
     "The installed cytoElements is too old for this plugin: install the ",

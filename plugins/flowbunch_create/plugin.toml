@@ -3,7 +3,7 @@ name = "Create flowBunch"
 category = "FlowBunch"
 order = 10
 tooltip = "Scan a directory of FCS files and create a flowBunch object with summary tables and visualizations."
-version = "0.5.1"
+version = "0.6.0"
 api_version = 3
 entry = "gui.py:FlowBunchCreateTool"
 rmd = "script.Rmd"
@@ -12,7 +12,7 @@ help = "help.html"
 [requires]
 app = "0.10.0"
 python = []
-r = ["cytoElements", "ggplot2", "knitr", "jsonlite", "DT"]
+r = ["cytoElements>=0.2.0", "ggplot2", "knitr", "jsonlite", "DT"]
 bioc = []
 
 # input: a folder of FCS files, possibly the data folder of a previous step

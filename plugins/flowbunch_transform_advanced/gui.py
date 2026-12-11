@@ -9,8 +9,8 @@ from PySide6.QtWidgets import QSpinBox
 
 from cytoflowgui.api import ToolPlugin
 
-# the files of a flowBunch folder: <name>-flowBunch.rds, or the .RData of older versions
-SNAPSHOT = re.compile(r"^(?P<name>.+)-(flowBunch\.rds|fcsBunch\.RData)$")
+# the files of a flowBunch folder: <name>-meta.json, or the .rds / .RData of older versions
+SNAPSHOT = re.compile(r"^(?P<name>.+)-(meta\.json|flowBunch\.rds|fcsBunch\.RData)$")
 
 
 def flowbunch_names(folder: Path) -> list[str]:
@@ -32,7 +32,7 @@ class FlowBunchTransformAdvancedTool(ToolPlugin):
         self.run_btn.setText("Open the editor")
 
         self.flowbunch_dir = self.input_picker("flowbunch_dir")          # a folder, see [[inputs]]
-        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-flowBunch.rds")
+        self.flowbunch_dir.edit.setPlaceholderText("folder holding <name>-meta.json")
         self.n_cells = QSpinBox()
         self.n_cells.setRange(500, 200_000)       # fb_load_cells needs at least 500
         self.n_cells.setSingleStep(500)
@@ -55,7 +55,7 @@ class FlowBunchTransformAdvancedTool(ToolPlugin):
             return "Select the folder of a flowBunch."
         names = flowbunch_names(Path(folder))
         if not names:
-            return "No flowBunch snapshot (<name>-flowBunch.rds) in this folder."
+            return "No flowBunch (<name>-meta.json) in this folder."
         if len(names) > 1:
             return f"Several flowBunches in this folder ({', '.join(names)}): select a folder with one."
         return None
